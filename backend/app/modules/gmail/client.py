@@ -82,15 +82,17 @@ def drop_tokens(db: Session) -> None:
 
 
 def account(db: Session) -> GmailAccount | None:
-    """The OAuth client row. With the client in the environment it's kept in step with it: a
-    different client id drops the connections (their tokens belong to the other client)."""
-    acct = db.get(GmailAccount, 1)
+    """The OAuth client: only from the server's environment (MONEYMAP_GOOGLE_CLIENT_JSON, or _ID +
+    _SECRET), one Google app for every person on the server. It's mirrored in this person's
+    gmail_account row (secret encrypted); a different client id drops the connections (their tokens
+    belong to the other client). None when it isn't set or can't be read."""
     try:
         env = env_client()
     except GmailError:
-        return acct  # shown on the status; the saved client (if any) keeps working meanwhile
+        return None  # the status shows why
     if env is None:
-        return acct
+        return None
+    acct = db.get(GmailAccount, 1)
     cid, secret = env
     if acct is None:
         acct = GmailAccount(id=1, client_id=cid, client_secret=secret)

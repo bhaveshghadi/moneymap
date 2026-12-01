@@ -20,7 +20,7 @@ def with_id(msg: dict, rfc: str) -> dict:
 
 
 @pytest.fixture()
-def boxes(client, monkeypatch):
+def boxes(client, monkeypatch, google_env):
     """Two fake mailboxes. The statement <same@bank> reached both."""
     a = FakeGmail(
         [
@@ -55,7 +55,7 @@ def boxes(client, monkeypatch):
         gclient, "http_post",
         lambda url, data: {"access_token": "at", "refresh_token": "rt", "expires_in": 3600, "scope": gclient.SCOPE},
     )  # fmt: skip
-    assert client.put("/api/gmail/client", json={"json_text": CLIENT_JSON}).status_code == 200
+    google_env(MONEYMAP_GOOGLE_CLIENT_JSON=CLIENT_JSON)
 
     def connect(who):
         signing_in["who"] = who

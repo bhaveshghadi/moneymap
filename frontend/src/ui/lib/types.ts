@@ -110,6 +110,10 @@ export interface Txn {
   gmail: GmailRef | null; // the Inbox email it was recorded from
   tags: string[];
   notes: string | null;
+  // only when the list is for one bank / cash / card account
+  balance_after?: number | null; // the account's balance after this transaction
+  statement_balance?: number | null; // what the bank's statement printed
+  balance_ok?: boolean | null; // the statement's figure is one MoneyMap reached that day
 }
 
 export interface TxnPage {

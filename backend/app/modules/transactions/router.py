@@ -12,6 +12,7 @@ from ..budgets.service import categories_of, in_budget
 from ..categories.models import Category, Tag
 from ..rules.engine import run_on_new
 from .models import Transaction, TransactionType
+from .running import RUNNING_TYPES, Running, statement_balances
 from .schemas import BulkDeleteIn, BulkDeleteOut, TransactionIn, TransactionOut, TransactionPage
 from .service import apply_body, reopen_statements, statements_of, sync_inbox_status, txn_out
 
@@ -134,8 +135,18 @@ def list_transactions(
         .limit(limit)
         .offset(offset)
     ).unique()
+    items = [txn_out(t) for t in rows]
+    account = db.get(Account, account_id) if account_id else None
+    if account is not None and account.type in RUNNING_TYPES and items:
+        run = Running(db, account)
+        printed = statement_balances(db, account.id, [t.id for t in items])
+        for t in items:
+            t.balance_after = run.after.get(t.id)
+            if t.id in printed:
+                t.statement_balance = printed[t.id]
+                t.balance_ok = run.matches(t.date, printed[t.id])
     return TransactionPage(
-        items=[txn_out(t) for t in rows],
+        items=items,
         total=total,
         sum_in=int(sums.get(TransactionType.deposit.value) or 0),
         sum_out=int(sums.get(TransactionType.withdrawal.value) or 0),

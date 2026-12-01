@@ -63,6 +63,10 @@ class TransactionOut(ORM):
     gmail: GmailRef | None = None
     tags: list[str]
     notes: str | None
+    # Only when the list is for one bank / cash / card account:
+    balance_after: int | None = None  # the account's balance after this transaction
+    statement_balance: int | None = None  # what the bank's statement printed, when imported from one
+    balance_ok: bool | None = None  # the statement's balance is one MoneyMap reached that day
 
 
 class TransactionPage(BaseModel):

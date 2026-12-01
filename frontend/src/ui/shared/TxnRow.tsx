@@ -3,6 +3,7 @@ import type { Txn } from '../lib/types';
 import { counterparty, fmtDate, ownAccount, rs, txnTitle } from '../lib/format';
 import { Money } from '../primitives/Money';
 import { CategoryGlyph } from '../primitives/CategoryGlyph';
+import { Icon } from '../primitives/Icon';
 
 export function TxnGlyph({ t, size = 38 }: { t: Txn; size?: number }) {
   if (t.type === 'transfer') return <CategoryGlyph icon="arrow-left-right" color="slate" size={size} />;
@@ -24,6 +25,33 @@ export function TxnAmount({ t, size = 14.5 }: { t: Txn; size?: number }) {
       {sign}
       <Money amount={rs(t.amount)} pos={pos} precise interactive={false} />
     </span>
+  );
+}
+
+/** The account's balance after this row (a statement's Balance column), and whether the bank's
+ * printed balance agrees. */
+function RunningBalance({ t }: { t: Txn }) {
+  const bal = t.balance_after as number;
+  const ok = t.balance_ok;
+  const title =
+    ok === true
+      ? 'Matches the balance on your bank statement'
+      : ok === false
+        ? 'Your statement shows a different balance here — a transaction before this one may be missing, doubled or have a different amount'
+        : 'Balance after this transaction';
+  return (
+    <div className="muted" style={{ fontSize: 11.5, display: 'flex', alignItems: 'center', gap: 4, justifyContent: 'flex-end' }} title={title}>
+      {ok === true && <Icon name="circle-check" size={12} color="var(--mint-600)" />}
+      {ok === false && <Icon name="triangle-alert" size={12} color="var(--amber-600, #d97706)" />}
+      <span>
+        Bal <Money amount={rs(bal)} precise interactive={false} />
+      </span>
+      {ok === false && t.statement_balance != null && (
+        <span style={{ color: 'var(--amber-700, #b45309)' }}>
+          · bank <Money amount={rs(t.statement_balance)} precise interactive={false} />
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -59,6 +87,7 @@ export function TxnRow({
       </div>
       <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: 'auto' }}>
         <TxnAmount t={t} />
+        {t.balance_after != null && <RunningBalance t={t} />}
         {showDate && (
           <div className="muted" style={{ fontSize: 11.5 }}>
             {fmtDate(t.date)}

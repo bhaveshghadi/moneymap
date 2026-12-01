@@ -379,7 +379,7 @@ function Statements() {
   return (
     <>
       <Head icon="file-search" title="Statements">
-        This is how transactions get in without typing. Connect Gmail (read-only, with your own Google client) and MoneyMap fetches bank, card,
+        This is how transactions get in without typing. Connect Gmail (read-only, with the Google app set up on your server) and MoneyMap fetches bank, card,
         loan and CAS statements — or just upload the PDFs you download from your bank. You review every row before it&apos;s saved.
       </Head>
       {gmail === 'connected' && (

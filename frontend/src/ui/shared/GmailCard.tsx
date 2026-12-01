@@ -9,18 +9,16 @@ import { Button } from '../primitives/Button';
 import { Icon } from '../primitives/Icon';
 import { ErrorState } from '../primitives/ErrorState';
 
-/** Settings card: own OAuth client → connect (read-only) → status. */
+/** Settings card: connect your own Gmail (read-only) with the server's Google app, which is set in
+ * the server's .env (MONEYMAP_GOOGLE_CLIENT_JSON) — never in the app. */
 export function GmailCard() {
-  const { bump } = useShell();
+  const { bump, isAdmin } = useShell();
   const { data: st, reload, error: loadError } = useApi<GmailStatus>('/gmail/status');
-  const [jsonText, setJsonText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<GmailConnectOut | null>(null);
   const [pasted, setPasted] = useState('');
   const [busy, setBusy] = useState(false);
-  const [replacing, setReplacing] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const [confirmBox, setConfirmBox] = useState<number | null>(null);
 
   // Result of Google's redirect back to /settings?gmail=… — shown once per new URL, then the
@@ -52,15 +50,6 @@ export function GmailCard() {
     } finally {
       setBusy(false);
     }
-  };
-
-  const saveClient = (e: FormEvent) => {
-    e.preventDefault();
-    run(async () => {
-      await api('/gmail/client', { method: 'PUT', body: { json_text: jsonText } });
-      setJsonText('');
-      setReplacing(false);
-    });
   };
 
   const connect = () =>
@@ -97,38 +86,17 @@ export function GmailCard() {
         {error && <div className="form-error" role="alert">{error}</div>}
         {notice && <div className="note privacy" style={{ marginBottom: 14 }}><Icon name="check" size={15} /> {notice}</div>}
         {st?.client_env_error && (
-          <div className="form-error" role="alert">{st.client_env_error} — fix it in the server&apos;s .env and restart MoneyMap.</div>
+          <div className="form-error" role="alert">
+            {isAdmin ? <>{st.client_env_error} — fix it in the server&apos;s .env and restart MoneyMap.</> : 'Gmail is set up wrongly on this server — ask your admin.'}
+          </div>
         )}
 
         {loadError && !st ? (
           <ErrorState message={loadError} onRetry={reload} />
         ) : !st ? (
           <div className="muted" style={{ fontSize: 13 }}>Loading…</div>
-        ) : !st.client_configured || (replacing && !st.client_from_env) ? (
-          <form onSubmit={saveClient}>
-            <p style={{ margin: '0 0 12px', fontSize: 13.5, lineHeight: 1.55, color: 'var(--fg-2)' }}>
-              MoneyMap reads bank, card and loan statement emails (and, if you choose, transaction alerts) with <b>your own</b> Google OAuth client, so no third party ever sees your mail.
-              Access is <b>read-only</b> — it can never send, delete or change anything.
-            </p>
-            <ol style={{ margin: '0 0 14px', paddingLeft: 20, fontSize: 13, lineHeight: 1.7, color: 'var(--fg-2)' }}>
-              <li>In <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noreferrer">Google Cloud Console</a>, create a project and enable the <b>Gmail API</b>.</li>
-              <li>Under <i>OAuth consent screen</i>, choose <b>External</b>, and add your Gmail address as a <b>test user</b>.</li>
-              <li>Under <i>Credentials → Create credentials → OAuth client ID</i>, pick <b>Desktop app</b> and download the JSON.</li>
-              <li>Paste the whole file below.</li>
-            </ol>
-            <div className="field">
-              <label htmlFor="gm-json">OAuth client JSON</label>
-              <textarea id="gm-json" className="inp t-mono" style={{ minHeight: 110, fontSize: 12.5 }} value={jsonText} onChange={(e) => setJsonText(e.target.value)} placeholder='{"installed":{"client_id":"…","client_secret":"…",…}}' required />
-              <div className="hint">
-                Stored encrypted in MoneyMap&apos;s database on your server, together with the Gmail token. Or keep it out of the database: put it in
-                the server&apos;s <span className="t-mono">.env</span> as <span className="t-mono">MONEYMAP_GOOGLE_CLIENT_JSON</span> and restart.
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Button variant="primary" type="submit" disabled={busy}>Save client</Button>
-              {replacing && <Button variant="ghost" onClick={() => setReplacing(false)}>Cancel</Button>}
-            </div>
-          </form>
+        ) : !st.client_configured ? (
+          <NotSetUp isAdmin={isAdmin} />
         ) : (
           <>
             {st.mailboxes.length > 0 && (
@@ -170,7 +138,7 @@ export function GmailCard() {
             {!st.connected && (
               <p style={{ fontSize: 13.5, color: 'var(--fg-2)', lineHeight: 1.55 }}>
                 {st.mailboxes.length ? 'Connect again, or ' : 'Next, '}sign in with Google and allow <b>read-only</b> Gmail access. Google may warn that the
-                app isn&apos;t verified — that&apos;s expected for your own client; choose <i>Continue</i>.
+                app isn&apos;t verified — that&apos;s expected for a self-hosted app; choose <i>Continue</i>.
               </p>
             )}
             {pending ? (
@@ -197,7 +165,6 @@ export function GmailCard() {
                 <button type="button" className="gbtn" onClick={connect} disabled={busy}>
                   <Icon name="mail" size={18} color="var(--red-500)" /> {st.connected ? 'Connect another Gmail' : 'Connect Gmail (read-only)'}
                 </button>
-                {!st.connected && !st.client_from_env && <Button variant="ghost" size="sm" onClick={() => setReplacing(true)}>Use a different client</Button>}
               </div>
             )}
             {st.connected && (
@@ -208,12 +175,7 @@ export function GmailCard() {
             )}
             <div style={{ marginTop: 16 }}>
               <div className="kv"><span className="k">Access</span><span className="v">Read-only (gmail.readonly)</span></div>
-              <div className="kv">
-                <span className="k">OAuth client</span>
-                <span className="v">
-                  {st.client_from_env ? 'From the server (MONEYMAP_GOOGLE_CLIENT_JSON)' : <span className="t-mono">{st.client_id_hint}</span>}
-                </span>
-              </div>
+              <div className="kv"><span className="k">Google app</span><span className="v">The server&apos;s (set by your admin)</span></div>
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
               {st.mailboxes.filter((m) => m.connected).length > 1 && (
@@ -221,22 +183,38 @@ export function GmailCard() {
                   Disconnect all
                 </Button>
               )}
-              {st.connected && !st.client_from_env && (
-              <Button
-                variant={confirmRemove ? 'primary' : 'ghost'}
-                size="sm"
-                className={confirmRemove ? 'btn-danger' : ''}
-                onClick={() => (confirmRemove ? run(() => api('/gmail/client', { method: 'DELETE' })) : setConfirmRemove(true))}
-                disabled={busy}
-              >
-                {confirmRemove ? 'Confirm: forget client & disconnect' : 'Remove OAuth client'}
-              </Button>
-              )}
             </div>
             <p className="muted" style={{ fontSize: 12.5, marginBottom: 0 }}>Disconnecting also revokes MoneyMap&apos;s access to that account at Google. Emails already fetched stay in the Inbox.</p>
           </>
         )}
       </div>
     </div>
+  );
+}
+
+/** No Google app on the server yet: the admin adds it to .env; everyone else waits for them. */
+function NotSetUp({ isAdmin }: { isAdmin: boolean }) {
+  if (!isAdmin) {
+    return (
+      <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: 'var(--fg-2)' }}>
+        Gmail import isn&apos;t set up on this server yet. Ask your MoneyMap admin to set it up — then you can connect your own Gmail here.
+      </p>
+    );
+  }
+  return (
+    <>
+      <p style={{ margin: '0 0 12px', fontSize: 13.5, lineHeight: 1.55, color: 'var(--fg-2)' }}>
+        MoneyMap reads bank, card and loan statement emails with <b>your own</b> Google app, so no third party ever sees anyone&apos;s mail.
+        Access is <b>read-only</b>. You set the app up once for the whole server; then each person connects their own Gmail here.
+      </p>
+      <ol style={{ margin: '0 0 12px', paddingLeft: 20, fontSize: 13, lineHeight: 1.7, color: 'var(--fg-2)' }}>
+        <li>In <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noreferrer">Google Cloud Console</a>, create a project and enable the <b>Gmail API</b>.</li>
+        <li>Under <i>OAuth consent screen</i>, choose <b>External</b>, and add every Gmail address that will connect as a <b>test user</b>.</li>
+        <li>Under <i>Credentials → Create credentials → OAuth client ID</i>, pick <b>Desktop app</b> and download the JSON.</li>
+        <li>Put the JSON on one line in the server&apos;s <span className="t-mono">.env</span>: <span className="t-mono">MONEYMAP_GOOGLE_CLIENT_JSON=&#123;&quot;installed&quot;:…&#125;</span></li>
+        <li>Restart MoneyMap: <span className="t-mono">docker compose up -d</span></li>
+      </ol>
+      <div className="hint">The app&apos;s details live only in the server&apos;s settings — nobody can change them from MoneyMap&apos;s screens.</div>
+    </>
   );
 }

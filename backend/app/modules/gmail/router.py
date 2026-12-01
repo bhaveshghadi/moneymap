@@ -8,9 +8,8 @@ from ...db import get_db
 from ..auth.security import current_user
 from . import client as gclient
 from . import fetch as gfetch
-from .models import GmailAccount, GmailMessage, GmailRun
+from .models import GmailMessage, GmailRun
 from .schemas import (
-    GmailClientIn,
     GmailConnectIn,
     GmailConnectOut,
     GmailDisconnectIn,
@@ -28,17 +27,6 @@ router = APIRouter(prefix="/gmail", tags=["gmail"], dependencies=[Depends(curren
 
 def _bad(e: Exception) -> HTTPException:
     return HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
-
-
-def _not_from_env() -> None:
-    try:
-        if gclient.env_client() is not None:
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                "The Google client is set on the server (MONEYMAP_GOOGLE_CLIENT_JSON) — change it there.",
-            )
-    except gclient.GmailError:
-        pass  # set but unreadable: let a pasted client be used meanwhile
 
 
 @router.get("/status", response_model=GmailStatus)
@@ -77,37 +65,6 @@ def gmail_status(db: Session = Depends(get_db)) -> GmailStatus:
         mailboxes=boxes,
         consent_threshold_mb=gfetch.consent_threshold() // 1_000_000,
     )
-
-
-@router.put("/client", response_model=GmailStatus)
-def save_client(body: GmailClientIn, db: Session = Depends(get_db)) -> GmailStatus:
-    """Store the user's own Google Cloud "Desktop app" OAuth client."""
-    _not_from_env()
-    try:
-        cid, secret = gclient.parse_client_json(body.json_text)
-    except gclient.GmailError as e:
-        raise _bad(e) from None
-    acct = gclient.account(db)
-    if acct is None:
-        db.add(GmailAccount(id=1, client_id=cid, client_secret=secret))
-    else:
-        if acct.client_id != cid:  # a different client invalidates the old tokens
-            gclient.drop_tokens(db)
-        acct.client_id, acct.client_secret = cid, secret
-    db.commit()
-    return gmail_status(db)
-
-
-@router.delete("/client", response_model=GmailStatus)
-def remove_client(db: Session = Depends(get_db)) -> GmailStatus:
-    """Disconnect and forget the OAuth client. Fetched emails stay in the Inbox."""
-    _not_from_env()
-    gclient.disconnect(db)
-    acct = gclient.account(db)
-    if acct:
-        db.delete(acct)
-        db.commit()
-    return gmail_status(db)
 
 
 @router.post("/connect", response_model=GmailConnectOut)

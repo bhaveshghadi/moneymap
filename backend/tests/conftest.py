@@ -74,3 +74,21 @@ def client(anon):
 def bank(client):
     """A bank account holding ₹1,00,000."""
     return client.post("/api/accounts", json={"name": "Bank", "type": "asset", "opening_balance": 10_000_000}).json()
+
+
+@pytest.fixture()
+def google_env(monkeypatch):
+    """Set the Google OAuth client in the environment, the only place it comes from:
+    google_env(MONEYMAP_GOOGLE_CLIENT_JSON=...), or google_env() for none."""
+    from app.config import get_settings
+
+    def set_env(**values):
+        for k in ("MONEYMAP_GOOGLE_CLIENT_JSON", "MONEYMAP_GOOGLE_CLIENT_ID", "MONEYMAP_GOOGLE_CLIENT_SECRET"):
+            monkeypatch.delenv(k, raising=False)
+        for k, v in values.items():
+            monkeypatch.setenv(k, v)
+        get_settings.cache_clear()
+
+    yield set_env
+    monkeypatch.undo()
+    get_settings.cache_clear()

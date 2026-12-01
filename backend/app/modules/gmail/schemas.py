@@ -7,10 +7,6 @@ from ...core.schemas import ORM
 from ..transactions.schemas import TransactionOut
 
 
-class GmailClientIn(BaseModel):
-    json_text: str = Field(min_length=2, max_length=20_000)
-
-
 class GmailConnectIn(BaseModel):
     origin: str = Field(max_length=255)  # the browser's origin, for the loopback redirect
 
@@ -36,7 +32,7 @@ class GmailMailboxOut(BaseModel):
 
 class GmailStatus(BaseModel):
     client_configured: bool
-    client_from_env: bool = False  # set in MONEYMAP_GOOGLE_CLIENT_JSON: not pasted or removed in Settings
+    client_from_env: bool = False  # always the source now: MONEYMAP_GOOGLE_CLIENT_JSON in .env
     client_env_error: str | None = None  # set but unreadable
     client_id_hint: str | None = None
     connected: bool  # at least one account connected

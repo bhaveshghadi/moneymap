@@ -69,7 +69,8 @@ def test_needs_login(anon):
 
 
 def test_new_loan_whole_emi(client, bank):
-    loan = _loan(client, pay_from_id=bank["id"])
+    # the first EMI inside the 30-day "coming up" window, whatever today's date
+    loan = _loan(client, pay_from_id=bank["id"], first_emi_date=(TODAY + timedelta(days=10)).isoformat())
     assert (loan["emi"], loan["outstanding"], loan["paid_count"], loan["count_mode"], loan["status"]) == (
         21_494_00, 10 * LAKH, 0, "whole_emi", "active"
     )

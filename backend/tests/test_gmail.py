@@ -97,8 +97,8 @@ def fake(monkeypatch):
 
 
 @pytest.fixture()
-def connected(client, fake, monkeypatch):
-    assert client.put("/api/gmail/client", json={"json_text": CLIENT_JSON}).status_code == 200
+def connected(client, fake, monkeypatch, google_env):
+    google_env(MONEYMAP_GOOGLE_CLIENT_JSON=CLIENT_JSON)
     calls = []
 
     def fake_post(url, data):
@@ -237,11 +237,13 @@ def test_secrets_are_encrypted_at_rest(client, connected):
     assert "s3cret" not in raw and "at-SECRET" not in raw and "rt-SECRET" not in raw
 
 
-def test_changing_client_drops_token(client, connected, fake):
+def test_changing_client_drops_token(client, connected, fake, google_env):
     other = json.dumps({"installed": {"client_id": "999-other", "client_secret": "x"}})
-    st = client.put("/api/gmail/client", json={"json_text": other}).json()
+    google_env(MONEYMAP_GOOGLE_CLIENT_JSON=other)
+    st = client.get("/api/gmail/status").json()
     assert st["client_configured"] and not st["connected"]
-    assert client.delete("/api/gmail/client").json()["client_configured"] is False
+    google_env()
+    assert client.get("/api/gmail/status").json()["client_configured"] is False
 
 
 # ---------------------------------------------------------------- estimate + fetch
@@ -311,9 +313,9 @@ def test_fetch_error_keeps_progress(client, connected, fake):
     assert estimate(client)["new_count"] == 3
 
 
-def test_not_connected_errors(client, fake, monkeypatch):
+def test_not_connected_errors(client, fake, monkeypatch, google_env):
     monkeypatch.setattr(gclient, "api_for", gclient.GmailAPI)  # the real one
-    client.put("/api/gmail/client", json={"json_text": CLIENT_JSON})
+    google_env(MONEYMAP_GOOGLE_CLIENT_JSON=CLIENT_JSON)
     r = client.post("/api/gmail/estimate", json={"template_ids": ["hdfc-bank-account-statement"],
                                                  "date_from": "2026-11-01", "date_to": "2026-11-30"})
     assert r.status_code == 422 and "isn't connected" in r.json()["detail"]
@@ -389,9 +391,9 @@ def test_reset_everything_removes_gmail(client, connected, fake, monkeypatch):
     r = client.post("/api/reset", json={"mode": "everything", "password": "test-password", "confirm": "RESET",
                                         "backup": False})
     assert r.status_code == 200
-    client.post("/api/auth/setup", json={"username": "new", "password": "another-pass"})
     st = client.get("/api/gmail/status").json()
-    assert st["client_configured"] is False and st["connected"] is False
+    assert st["client_configured"] is True and st["connected"] is False  # the app is the server's (.env)
+    assert st["mailboxes"] == []
     assert client.get("/api/inbox").json()["total"] == 0
     assert list(gfetch.attachments_dir().glob("*")) == []
 

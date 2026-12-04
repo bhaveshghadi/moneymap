@@ -11,9 +11,19 @@ from ..budgets.models import BudgetCategory
 from ..budgets.service import categories_of, in_budget
 from ..categories.models import Category, Tag
 from ..rules.engine import run_on_new
+from .bulk import bulk_edit, similar
 from .models import Transaction, TransactionType
 from .running import RUNNING_TYPES, Running, statement_balances
-from .schemas import BulkDeleteIn, BulkDeleteOut, TransactionIn, TransactionOut, TransactionPage
+from .schemas import (
+    BulkDeleteIn,
+    BulkDeleteOut,
+    BulkEditIn,
+    BulkEditOut,
+    SimilarOut,
+    TransactionIn,
+    TransactionOut,
+    TransactionPage,
+)
 from .service import apply_body, reopen_statements, statements_of, sync_inbox_status, txn_out
 
 router = APIRouter(prefix="/transactions", tags=["transactions"], dependencies=[Depends(current_user)])
@@ -187,6 +197,18 @@ def delete_transactions(body: BulkDeleteIn, db: Session = Depends(get_db)) -> Bu
     reopen_statements(db, imports)
     db.commit()
     return BulkDeleteOut(deleted=len(found))
+
+
+@router.post("/bulk", response_model=BulkEditOut)
+def edit_transactions(body: BulkEditIn, db: Session = Depends(get_db)) -> BulkEditOut:
+    """Set a category, budget or tags on many at once, or make them transfers to / from an account."""
+    return bulk_edit(db, body)
+
+
+@router.get("/{tid}/similar", response_model=SimilarOut)
+def similar_transactions(tid: int, db: Session = Depends(get_db)) -> SimilarOut:
+    """Others from the same payee whose category differs from this one's."""
+    return similar(db, _get(db, tid))
 
 
 @router.get("/{tid}", response_model=TransactionOut)

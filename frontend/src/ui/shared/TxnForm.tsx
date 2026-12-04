@@ -91,6 +91,8 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // after a category change: the others from the same payee that have a different category
+  const [similar, setSimilar] = useState<Similar | null>(null);
 
   const accounts = useApi<Account[]>('/accounts?type=asset&type=cash&type=credit_card&type=investment&type=loan&include_inactive=false');
   const categories = useApi<Category[]>('/categories');
@@ -138,6 +140,14 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
       if (txn) await api(`/transactions/${txn.id}`, { method: 'PUT', body });
       else await api('/transactions', { method: 'POST', body });
       bump();
+      const newCat = f.type !== 'transfer' && f.categoryId ? f.categoryId : '';
+      if (txn && newCat && newCat !== (txn.category ? String(txn.category.id) : '')) {
+        const sim = await api<{ payee: string | null; ids: number[] }>(`/transactions/${txn.id}/similar`).catch(() => null);
+        if (sim?.payee && sim.ids.length) {
+          setSimilar({ payee: sim.payee, ids: sim.ids, categoryId: Number(newCat), category: selectedCat?.name ?? 'this category' });
+          return;
+        }
+      }
       close();
     } catch (err) {
       setError((err as Error).message);
@@ -203,6 +213,10 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
       {accounts.data && own.length === 0 && <div className="hint">No accounts yet — add one on the Accounts page first.</div>}
     </div>
   );
+
+  if (similar) {
+    return <ApplyToOthers similar={similar} onDone={close} />;
+  }
 
   return (
     <form onSubmit={submit} style={{ display: 'contents' }}>
@@ -331,5 +345,45 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Saved: offer the same category for the others from this payee (no rule is made). */
+type Similar = { payee: string; ids: number[]; categoryId: number; category: string };
+
+function ApplyToOthers({ similar, onDone }: { similar: Similar; onDone: () => void }) {
+  const { bump } = useShell();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const n = similar.ids.length;
+  const apply = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api('/transactions/bulk', { method: 'POST', body: { ids: similar.ids, category_id: similar.categoryId } });
+      bump();
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <DrawerHead title="Saved" sub="Same payee, other transactions" />
+      <div className="drawer-body">
+        {error && <div className="form-error" role="alert">{error}</div>}
+        <p style={{ marginTop: 0, fontSize: 14, lineHeight: 1.55 }}>
+          {n} other transaction{n === 1 ? '' : 's'} from <b>{similar.payee}</b> {n === 1 ? 'has' : 'have'} a different category. Set {n === 1 ? 'it' : 'them'} to{' '}
+          <b>{similar.category}</b> too?
+        </p>
+        <div className="hint">Only these {n} change — no rule is created, so future ones aren&apos;t affected.</div>
+      </div>
+      <div className="drawer-foot">
+        <span className="spacer" />
+        <Button variant="secondary" onClick={onDone} disabled={busy}>No, just this one</Button>
+        <Button variant="primary" onClick={apply} disabled={busy}>{busy ? 'Applying…' : `Apply to ${n}`}</Button>
+      </div>
+    </>
   );
 }

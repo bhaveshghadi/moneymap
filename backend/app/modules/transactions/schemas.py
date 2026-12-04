@@ -82,3 +82,30 @@ class BulkDeleteIn(BaseModel):
 
 class BulkDeleteOut(BaseModel):
     deleted: int
+
+
+class BulkEditIn(BaseModel):
+    """Only the fields sent are changed. category_id / budget_id null = clear it."""
+
+    ids: list[int] = Field(min_length=1, max_length=1000)
+    category_id: int | None = None
+    budget_id: int | None = None
+    add_tags: list[str] = []
+    remove_tags: list[str] = []
+    transfer_account_id: int | None = None  # make each one a transfer to / from this own account
+
+
+class BulkSkip(BaseModel):
+    id: int
+    description: str
+    reason: str
+
+
+class BulkEditOut(BaseModel):
+    changed: int
+    skipped: list[BulkSkip]
+
+
+class SimilarOut(BaseModel):
+    payee: str | None  # None: no real payee to match on
+    ids: list[int]  # others from that payee with a different category, newest first

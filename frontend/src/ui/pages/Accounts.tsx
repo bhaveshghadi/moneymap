@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { replaceQuery } from '../lib/api';
 import { useApi } from '../contexts/ShellCtx';
 import type { Account, AccountType } from '../lib/types';
@@ -27,6 +27,7 @@ const TABS: { id: TabId; label: string; types: AccountType[]; addAs: AccountType
 export function AccountsPage() {
   const sp = useSearchParams();
   const pathname = usePathname();
+  const router = useRouter();
   const { data, error, reload } = useApi<Account[]>('/accounts');
   const [tab, setTab] = useState<TabId>('own');
   const [editing, setEditing] = useState<{ account?: Account; type: AccountType } | null>(null);
@@ -111,6 +112,7 @@ export function AccountsPage() {
                   <th className="r">{isBalance ? 'Balance' : tab === 'expense' ? 'Total spent' : 'Total received'}</th>
                   <th className="r hide-sm">Transactions</th>
                   <th className="r hide-sm">Last activity</th>
+                  <th aria-label="Actions" />
                 </tr>
               </thead>
               <tbody>
@@ -118,7 +120,13 @@ export function AccountsPage() {
                   const g = ACCOUNT_TYPE_ICON[a.type];
                   const value = a.balance;
                   return (
-                    <tr key={a.id} className="click" onClick={() => setEditing({ account: a, type: a.type })} style={{ opacity: a.active ? 1 : 0.55 }}>
+                    <tr
+                      key={a.id}
+                      className="click"
+                      onClick={() => router.push(`/transactions?account=${a.id}`)}
+                      title={`${a.name}: its transactions`}
+                      style={{ opacity: a.active ? 1 : 0.55 }}
+                    >
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
                           <CategoryGlyph icon={g.icon} color={g.color} size={32} />
@@ -136,6 +144,20 @@ export function AccountsPage() {
                       </td>
                       <td className="r t-mono hide-sm">{a.transaction_count}</td>
                       <td className="r muted hide-sm">{a.last_activity ? fmtDate(a.last_activity) : '—'}</td>
+                      <td className="r" style={{ width: 1, whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          icon="pencil"
+                          title={`Edit ${a.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation(); // the row itself opens the transactions
+                            setEditing({ account: a, type: a.type });
+                          }}
+                        >
+                          Edit
+                        </Button>
+                      </td>
                     </tr>
                   );
                 })}

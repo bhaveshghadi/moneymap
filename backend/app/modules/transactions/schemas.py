@@ -28,6 +28,7 @@ class TransactionIn(BaseModel):
     gmail_message_id: str | None = Field(default=None, max_length=64)  # Inbox email it's recorded from
     tags: list[str] = []
     notes: str | None = None
+    counts_for: Date | None = None  # month reports count it in this month (any day of it); None = its own month
 
     @field_validator("description")
     @classmethod
@@ -63,6 +64,7 @@ class TransactionOut(ORM):
     gmail: GmailRef | None = None
     tags: list[str]
     notes: str | None
+    counts_for: Date | None = None  # first day of the month reports count it in, when not its own
     # Only when the list is for one bank / cash / card account:
     balance_after: int | None = None  # the account's balance after this transaction
     statement_balance: int | None = None  # what the bank's statement printed, when imported from one
@@ -82,3 +84,88 @@ class BulkDeleteIn(BaseModel):
 
 class BulkDeleteOut(BaseModel):
     deleted: int
+
+
+class BulkEditIn(BaseModel):
+    """Only the fields sent are changed. category_id / budget_id null = clear it."""
+
+    ids: list[int] = Field(min_length=1, max_length=1000)
+    category_id: int | None = None
+    budget_id: int | None = None
+    add_tags: list[str] = []
+    remove_tags: list[str] = []
+    transfer_account_id: int | None = None  # make each one a transfer to / from this own account
+
+
+class BulkSkip(BaseModel):
+    id: int
+    description: str
+    reason: str
+
+
+class BulkEditOut(BaseModel):
+    changed: int
+    skipped: list[BulkSkip]
+
+
+class SimilarOut(BaseModel):
+    payee: str | None  # None: no real payee to match on
+    ids: list[int]  # others from that payee with a different category, newest first
+
+
+class AnalysisTotals(BaseModel):
+    inflow: int  # income
+    outflow: int  # spending (expenses only; transfers aren't spending)
+    net: int  # inflow - outflow
+    invested: int  # moved into investment accounts
+
+
+class AnalysisPoint(BaseModel):
+    start: Date  # the day, week (Monday) or month this point covers
+    inflow: int
+    outflow: int
+    invested: int
+
+
+class AnalysisCategory(BaseModel):
+    id: int | None  # None = uncategorised
+    name: str
+    icon: str
+    color: str
+    essential: bool
+    amount: int
+    pct: float  # of the period's spending
+    previous: int  # the same category in the period before
+
+
+class AnalysisPayee(BaseModel):
+    account_id: int
+    name: str
+    amount: int
+    count: int
+
+
+class AnalysisUpcoming(BaseModel):
+    kind: str  # bill | card | emi | investment
+    name: str
+    date: Date
+    amount: int
+    href: str
+
+
+class Analysis(BaseModel):
+    date_from: Date
+    date_to: Date
+    all_time: bool = False  # no dates chosen: first transaction to today, nothing to compare with
+    previous_from: Date  # the same length of time just before
+    previous_to: Date
+    step: str  # day | week | month: what one trend point covers
+    totals: AnalysisTotals
+    previous: AnalysisTotals
+    trend: list[AnalysisPoint]
+    categories: list[AnalysisCategory]  # largest first
+    essential: int
+    non_essential: int
+    payees: list[AnalysisPayee]  # top 5 real payees
+    biggest: list[TransactionOut]  # the 3 largest expenses
+    upcoming: list[AnalysisUpcoming]  # next 30 days, soonest first (up to 8)

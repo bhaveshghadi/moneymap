@@ -6,9 +6,16 @@ import { Dialog } from '../primitives/Dialog';
 import { Button } from '../primitives/Button';
 import { Icon } from '../primitives/Icon';
 import { DrawerHead } from './DrawerHead';
-import { TxnAmount, TxnGlyph } from './TxnRow';
+import { TxnAmount, TxnGlyph, reportMonthName } from './TxnRow';
 
 const TYPE_LABEL = { withdrawal: 'Expense', deposit: 'Income', transfer: 'Transfer' } as const;
+
+/** Who was paid / who paid you; null when it's only a stand-in (the category's name, "Spending", "Income"). */
+function payee(t: Txn): string | null {
+  const name = (t.type === 'withdrawal' ? t.destination : t.source).name;
+  const stand = [t.category?.name, 'Spending', 'Income'].filter(Boolean).map((n) => n!.toLowerCase());
+  return stand.includes(name.toLowerCase()) ? null : name;
+}
 
 /** Read-only transaction detail. */
 export function TxnDrawer({ txn: t, onClose, onEdit }: { txn: Txn; onClose: () => void; onEdit: () => void }) {
@@ -42,6 +49,12 @@ export function TxnDrawer({ txn: t, onClose, onEdit }: { txn: Txn; onClose: () =
               <div className="muted" style={{ fontWeight: 400, fontSize: 12 }}>{ACCOUNT_TYPE_LABEL[t.destination.type]}</div>
             </span>
           </div>
+          )}
+          {t.type !== 'transfer' && (
+            <div className="kv">
+              <span className="k">{t.type === 'withdrawal' ? 'Paid to' : 'Received from'}</span>
+              <span className="v">{payee(t) ?? <span className="muted">—</span>}</span>
+            </div>
           )}
           <div className="kv">
             <span className="k">Category</span>
@@ -99,6 +112,15 @@ export function TxnDrawer({ txn: t, onClose, onEdit }: { txn: Txn; onClose: () =
             <span className="k">Date</span>
             <span className="v">{fmtDate(t.date)}</span>
           </div>
+          {t.counts_for && (
+            <div className="kv">
+              <span className="k">Counts for</span>
+              <span className="v">
+                {reportMonthName(t.counts_for)}
+                <div className="muted" style={{ fontWeight: 400, fontSize: 12 }}>in Overview, Budgets and Analysis</div>
+              </span>
+            </div>
+          )}
         </div>
         {t.gmail && (
           <div style={{ marginTop: 18 }}>

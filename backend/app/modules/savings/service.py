@@ -22,7 +22,7 @@ from ..categories.models import Category
 from ..emergency.service import compute as emergency_compute
 from ..loans.service import monthly_emis
 from ..piggybanks.models import PiggyEvent
-from ..transactions.models import Transaction, TransactionType
+from ..transactions.models import Transaction, TransactionType, report_date
 from .schemas import (
     BudgetProposal,
     BudgetProposals,
@@ -88,7 +88,7 @@ class Window:
 
     def __init__(self, db: Session, start: date, end: date):
         self.start, self.end = start, end
-        in_w = and_(Transaction.date >= start, Transaction.date < end)
+        in_w = and_(report_date >= start, report_date < end)
         self.income = int(
             db.scalar(
                 select(func.coalesce(func.sum(Transaction.amount), 0)).where(

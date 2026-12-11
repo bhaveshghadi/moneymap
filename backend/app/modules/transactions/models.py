@@ -72,6 +72,9 @@ class Transaction(Base):
     )
     loan_part: Mapped[str | None] = mapped_column(String(12))  # emi|principal|interest|disbursal|charges|prepay
     loan_n: Mapped[int | None] = mapped_column(Integer)  # which EMI of the schedule (emi / principal / interest)
+    # Month reports count it in this month (its first day) instead of the date's month, e.g.
+    # salary credited on 29 Nov that pays for December. Balances always use the real date.
+    counts_for: Mapped[date | None] = mapped_column(Date)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -82,3 +85,8 @@ class Transaction(Base):
     bill: Mapped[Bill | None] = relationship(lazy="joined")
     gmail_message: Mapped[GmailMessage | None] = relationship(lazy="joined")
     tags: Mapped[list[Tag]] = relationship(secondary=transaction_tag, lazy="selectin")
+
+
+# The date month reports file a transaction under: its "counts for" month when set, else its date.
+# Use for income / spending per month; balances, statements and cycles use Transaction.date.
+report_date = func.coalesce(Transaction.counts_for, Transaction.date, type_=Date)

@@ -5,7 +5,7 @@ import { api, qs, replaceQuery } from '../lib/api';
 import { useApi, useShell } from '../contexts/ShellCtx';
 import { useTxn } from '../contexts/TxnCtx';
 import type { Account, Bill, BudgetMonth, Category, Tag, Txn, TxnPage } from '../lib/types';
-import { fmtDayHead, rs } from '../lib/format';
+import { fmtDayHead, rs, todayIso } from '../lib/format';
 import { Money } from '../primitives/Money';
 import { Button } from '../primitives/Button';
 import { Skeleton } from '../primitives/Skeleton';
@@ -15,8 +15,43 @@ import { Icon } from '../primitives/Icon';
 import { TxnRow } from '../shared/TxnRow';
 import { CategoryOptions } from '../shared/CategoryOptions';
 import { PageHelp } from '../shared/PageHelp';
+import { BulkEditDialog } from '../shared/BulkEdit';
+import { SpendAnalysis } from '../shared/SpendAnalysis';
+import { Tabs } from '../primitives/Tabs';
 
 const PAGE = 50;
+
+/** Date presets → [from, to] (ISO). The financial year runs April–March. */
+function presetRange(id: string): [string, string] {
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const fy = m >= 3 ? y : y - 1; // the year this financial year started
+  switch (id) {
+    case 'this-month':
+      return [iso(new Date(y, m, 1)), todayIso()];
+    case 'last-month':
+      return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
+    case 'last-3-months':
+      return [iso(new Date(y, m - 2, 1)), todayIso()];
+    case 'this-fy':
+      return [iso(new Date(fy, 3, 1)), todayIso()];
+    case 'last-fy':
+      return [iso(new Date(fy - 1, 3, 1)), iso(new Date(fy, 2, 31))];
+    default:
+      return ['', ''];
+  }
+}
+const PRESETS: [string, string][] = [
+  ['', 'Any time'],
+  ['this-month', 'This month'],
+  ['last-month', 'Last month'],
+  ['last-3-months', 'Last 3 months'],
+  ['this-fy', 'This financial year'],
+  ['last-fy', 'Last financial year'],
+  ['custom', 'Custom dates…'],
+];
 const TYPES = [
   { value: '', label: 'All' },
   { value: 'withdrawal', label: 'Expenses' },
@@ -37,6 +72,7 @@ export function TransactionsPage() {
     category: sp.get('category') ?? '',
     uncategorised: sp.get('uncategorised') ?? '',
     essential: sp.get('essential') ?? '', // '1' essential, '0' non-essential spending
+    invested: sp.get('invested') ?? '', // '1' money moved into investments
     budget: sp.get('budget') ?? '',
     no_budget: sp.get('no_budget') ?? '',
     bill: sp.get('bill') ?? '',
@@ -45,7 +81,9 @@ export function TransactionsPage() {
     from: sp.get('from') ?? '',
     to: sp.get('to') ?? '',
     q: sp.get('q') ?? '',
+    view: sp.get('view') === 'analysis' ? 'analysis' : '', // '' the list, 'analysis' the charts
   };
+  const analysisView = filters.view === 'analysis';
   const setFilter = (patch: Partial<typeof filters>) => {
     const next = { ...filters, ...patch };
     replaceQuery(pathname, qs(next));
@@ -78,6 +116,7 @@ export function TransactionsPage() {
     category_id: filters.category,
     uncategorised: filters.uncategorised ? true : undefined,
     essential: filters.essential === '1' ? true : filters.essential === '0' ? false : undefined,
+    invested: filters.invested ? true : undefined,
     budget_id: filters.budget,
     no_budget: filters.no_budget ? true : undefined,
     bill_id: filters.bill,
@@ -133,6 +172,10 @@ export function TransactionsPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [selError, setSelError] = useState<string | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkMsg, setBulkMsg] = useState<string | null>(null);
+  const [showFilters, setShowFilters] = useState(false); // phones: the filters fold away behind a button
+  const [customDates, setCustomDates] = useState(false);
   const [selKey, setSelKey] = useState(key);
   if (selKey !== key) {
     setSelKey(key);
@@ -155,6 +198,7 @@ export function TransactionsPage() {
     setSelected(new Set());
     setConfirmDelete(false);
     setSelError(null);
+    setBulkMsg(null);
   };
   const deleteSelected = async () => {
     if (!confirmDelete) return setConfirmDelete(true);
@@ -184,8 +228,53 @@ export function TransactionsPage() {
 
 
   const ownAccounts = (accounts.data ?? []).filter((a) => ['asset', 'cash', 'credit_card', 'emi_plan', 'loan'].includes(a.type));
-  const activeFilters = Object.entries(filters).some(([k, v]) => v && k !== 'type');
+  const activeFilters = Object.entries(filters).some(([k, v]) => v && k !== 'type' && k !== 'view');
+  const clearFilters = () => {
+    setCustomDates(false);
+    replaceQuery(pathname, qs({ view: filters.view }));
+  };
+  // how many of the folded-away filters are on (shown on the phone's Filters button)
+  const foldedOn = [filters.account, filters.category || filters.uncategorised || filters.essential, filters.budget || filters.no_budget, filters.tag, filters.from || filters.to].filter(Boolean).length;
+  const preset = PRESETS.find(([id]) => id && id !== 'custom' && presetRange(id).join() === [filters.from, filters.to].join())?.[0];
+  const dateChoice = customDates ? 'custom' : !filters.from && !filters.to ? '' : (preset ?? 'custom');
   const selectedAccount = accounts.data?.find((a) => String(a.id) === filters.account);
+
+  const accountSelect = (
+    <select className="inp" aria-label="Account" value={filters.account} onChange={(e) => setFilter({ account: e.target.value })}>
+      <option value="">All accounts</option>
+      <optgroup label="Your accounts">
+        {ownAccounts.map((a) => (
+          <option key={a.id} value={a.id}>{a.name}</option>
+        ))}
+      </optgroup>
+    </select>
+  );
+  const dateSelect = (
+    <>
+      <select
+        className="inp"
+        aria-label="Dates"
+        value={dateChoice}
+        onChange={(e) => {
+          const id = e.target.value;
+          if (id === 'custom') return setCustomDates(true);
+          setCustomDates(false);
+          const [from, to] = presetRange(id);
+          setFilter({ from, to });
+        }}
+      >
+        {PRESETS.map(([id, label]) => (
+          <option key={id} value={id}>{label}</option>
+        ))}
+      </select>
+      {dateChoice === 'custom' && (
+        <>
+          <input className="inp" type="date" aria-label="From date" value={filters.from} onChange={(e) => setFilter({ from: e.target.value })} />
+          <input className="inp" type="date" aria-label="To date" value={filters.to} onChange={(e) => setFilter({ to: e.target.value })} />
+        </>
+      )}
+    </>
+  );
 
   return (
     <div className="content-wrap fade-in">
@@ -207,7 +296,7 @@ export function TransactionsPage() {
           </p>
         </div>
         <div className="actions">
-          {page && page.items.length > 0 && (
+          {!analysisView && page && page.items.length > 0 && (
             <Button variant="secondary" icon={selecting ? 'x' : 'list-checks'} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>
               {selecting ? 'Done' : 'Select'}
             </Button>
@@ -228,6 +317,36 @@ export function TransactionsPage() {
         </div>
       </div>
 
+      <Tabs
+        tabs={[
+          { id: '', label: 'Transactions' },
+          { id: 'analysis', label: 'Analysis' },
+        ]}
+        active={filters.view}
+        onChange={(id) => setFilter({ view: id })}
+        aria-label="Transactions or analysis"
+      />
+
+      {analysisView ? (
+        <>
+          <div className="filters">
+            {accountSelect}
+            {dateSelect}
+            {(filters.account || filters.from || filters.to) && (
+              <Button variant="ghost" size="sm" icon="x" onClick={() => { setCustomDates(false); setFilter({ account: '', from: '', to: '' }); }}>
+                Clear
+              </Button>
+            )}
+          </div>
+          <SpendAnalysis
+            accountId={selectedAccount && ownAccounts.some((o) => o.id === selectedAccount.id) ? String(selectedAccount.id) : ''}
+            from={filters.from}
+            to={filters.to}
+            onFilter={(patch) => setFilter({ invested: '', ...patch, view: '' })}
+          />
+        </>
+      ) : (
+        <>
       <div className="filters">
         <div className="chips" role="radiogroup" aria-label="Transaction type">
           {TYPES.map((t) => (
@@ -237,7 +356,7 @@ export function TransactionsPage() {
               role="radio"
               aria-checked={filters.type === t.value}
               className={`chip ${filters.type === t.value ? 'on' : ''}`}
-              onClick={() => setFilter({ type: t.value })}
+              onClick={() => setFilter({ type: t.value, invested: t.value === 'transfer' || !t.value ? filters.invested : '' })}
             >
               {t.label}
             </button>
@@ -246,14 +365,18 @@ export function TransactionsPage() {
       </div>
       <div className="filters">
         <input className="inp grow" placeholder="Search description or notes…" value={text} onChange={(e) => setText(e.target.value)} aria-label="Search" />
-        <select className="inp" aria-label="Account" value={filters.account} onChange={(e) => setFilter({ account: e.target.value })}>
-          <option value="">All accounts</option>
-          <optgroup label="Your accounts">
-            {ownAccounts.map((a) => (
-              <option key={a.id} value={a.id}>{a.name}</option>
-            ))}
-          </optgroup>
-        </select>
+        <button
+          type="button"
+          className={`btn btn-secondary btn-sm filters-toggle ${showFilters ? 'on' : ''}`}
+          aria-expanded={showFilters}
+          aria-controls="txn-more-filters"
+          onClick={() => setShowFilters((v) => !v)}
+        >
+          <Icon name="sliders-horizontal" size={15} /> Filters{foldedOn ? ` (${foldedOn})` : ''}
+        </button>
+      </div>
+      <div id="txn-more-filters" className={`filters filters-more ${showFilters ? 'open' : ''}`}>
+        {accountSelect}
         <select
           className="inp"
           aria-label="Category"
@@ -309,8 +432,15 @@ export function TransactionsPage() {
             </option>
           ))}
         </select>
-        <input className="inp" type="date" aria-label="From date" value={filters.from} onChange={(e) => setFilter({ from: e.target.value })} />
-        <input className="inp" type="date" aria-label="To date" value={filters.to} onChange={(e) => setFilter({ to: e.target.value })} />
+        {dateSelect}
+        {filters.invested && (
+          <span className="badge coral" style={{ fontSize: 12.5, padding: '6px 10px' }}>
+            Into investments
+            <button type="button" aria-label="Remove investments filter" onClick={() => setFilter({ invested: '' })} style={{ all: 'unset', cursor: 'pointer', marginLeft: 6 }}>
+              ×
+            </button>
+          </span>
+        )}
         {filters.loan && (
           <span className="badge coral" style={{ fontSize: 12.5, padding: '6px 10px' }}>
             Loan EMIs
@@ -333,7 +463,7 @@ export function TransactionsPage() {
           </span>
         )}
         {activeFilters && (
-          <Button variant="ghost" size="sm" icon="x" onClick={() => replaceQuery(pathname, '')}>
+          <Button variant="ghost" size="sm" icon="x" onClick={clearFilters}>
             Clear filters
           </Button>
         )}
@@ -357,11 +487,15 @@ export function TransactionsPage() {
           </span>
           <span className="spacer" style={{ flex: 1 }} />
           {selError && <span className="form-error" role="alert" style={{ margin: 0 }}>{selError}</span>}
+          {bulkMsg && <span className="muted" role="status" style={{ fontSize: 13 }}>{bulkMsg}</span>}
           {selected.size > 0 && (
             <Button variant="ghost" size="sm" onClick={() => { setSelected(new Set()); setConfirmDelete(false); }}>
               Clear
             </Button>
           )}
+          <Button variant="secondary" size="sm" icon="pencil" onClick={() => { setBulkMsg(null); setBulkOpen(true); }} disabled={selected.size === 0}>
+            Edit selected ({selected.size})
+          </Button>
           <Button
             variant={confirmDelete ? 'primary' : 'secondary'}
             size="sm"
@@ -373,6 +507,23 @@ export function TransactionsPage() {
             {deleting ? 'Deleting…' : confirmDelete ? `Confirm: delete ${selected.size}` : `Delete selected (${selected.size})`}
           </Button>
         </div>
+      )}
+
+      {bulkOpen && (
+        <BulkEditDialog
+          ids={[...selected]}
+          accounts={ownAccounts}
+          categories={categories.data ?? []}
+          budgets={budgets.data?.budgets ?? []}
+          tags={tags.data ?? []}
+          onClose={() => setBulkOpen(false)}
+          onDone={(msg) => {
+            setBulkOpen(false);
+            setSelected(new Set());
+            bump();
+            setBulkMsg(msg);
+          }}
+        />
       )}
 
       <div className="card">
@@ -424,6 +575,8 @@ export function TransactionsPage() {
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

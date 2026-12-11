@@ -7,7 +7,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ...core.dates import add_months, month_bounds
-from ..transactions.models import Transaction, TransactionType
+from ..transactions.models import Transaction, TransactionType, report_date
 from .models import Budget, BudgetCategory, BudgetLimit, BudgetMode
 from .schemas import BudgetMonth, BudgetOut
 
@@ -42,8 +42,8 @@ def spent_in(db: Session, budget_id: int, m: date) -> int:
             select(func.coalesce(func.sum(Transaction.amount), 0)).where(
                 in_budget(budget_id, categories_of(db, budget_id)),
                 Transaction.type == TransactionType.withdrawal.value,
-                Transaction.date >= m,
-                Transaction.date < add_months(m, 1, 1),
+                report_date >= m,
+                report_date < add_months(m, 1, 1),
             )
         )
         or 0
@@ -119,8 +119,8 @@ def budgets_for_month(db: Session, month: str | None, active_only: bool = False)
         select(func.coalesce(func.sum(Transaction.amount), 0)).where(
             Transaction.type == TransactionType.withdrawal.value,
             no_budget,
-            Transaction.date >= m,
-            Transaction.date < add_months(m, 1, 1),
+            report_date >= m,
+            report_date < add_months(m, 1, 1),
         )
     )
     return BudgetMonth(

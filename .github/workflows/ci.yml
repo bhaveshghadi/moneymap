@@ -36,12 +36,18 @@ jobs:
       - name: Lint (ruff)
         run: ruff check .
       - name: Migrations — upgrade, downgrade, upgrade, check
+        # one user's database file (the app migrates each user's file at start-up)
+        env:
+          MONEYMAP_ALEMBIC_URL: sqlite:////tmp/moneymap-ci/ci.db
         run: |
+          mkdir -p /tmp/moneymap-ci
           alembic upgrade head
           alembic downgrade base
           alembic upgrade head
           alembic check
       - name: Exactly one migration head
+        env:
+          MONEYMAP_ALEMBIC_URL: sqlite:////tmp/moneymap-ci/ci.db
         run: test "$(alembic heads | wc -l)" -eq 1
       - name: Tests (pytest)
         run: pytest

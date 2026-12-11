@@ -74,7 +74,7 @@ class Transaction(Base):
     loan_n: Mapped[int | None] = mapped_column(Integer)  # which EMI of the schedule (emi / principal / interest)
     # Month reports count it in this month (its first day) instead of the date's month, e.g.
     # salary credited on 29 Nov that pays for December. Balances always use the real date.
-    counts_for: Mapped[date | None] = mapped_column(Date)
+    counts_for: Mapped[date | None] = mapped_column(Date, nullable=True)  # explicit: the `date` column shadows the type
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 

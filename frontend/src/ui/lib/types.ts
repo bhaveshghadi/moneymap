@@ -110,6 +110,7 @@ export interface Txn {
   gmail: GmailRef | null; // the Inbox email it was recorded from
   tags: string[];
   notes: string | null;
+  counts_for?: string | null; // first day of the month the month reports count it in, when not its own
   // only when the list is for one bank / cash / card account
   balance_after?: number | null; // the account's balance after this transaction
   statement_balance?: number | null; // what the bank's statement printed
@@ -1166,4 +1167,49 @@ export interface GmailFound {
   known: boolean; // already in the Inbox
   last4: string | null; // account / card digits in the subject or preview
   account: string | null; // your account or card with those digits
+}
+
+// ---------- spend analysis (Transactions page)
+
+export interface AnalysisTotals {
+  inflow: number;
+  outflow: number;
+  net: number;
+  invested: number;
+}
+
+export interface AnalysisPoint {
+  start: string; // the day, week (Monday) or month this point covers
+  inflow: number;
+  outflow: number;
+  invested: number;
+}
+
+export interface AnalysisCategory {
+  id: number | null; // null = uncategorised
+  name: string;
+  icon: string;
+  color: string;
+  essential: boolean;
+  amount: number;
+  pct: number;
+  previous: number;
+}
+
+export interface Analysis {
+  date_from: string;
+  date_to: string;
+  all_time: boolean;
+  previous_from: string;
+  previous_to: string;
+  step: 'day' | 'week' | 'month';
+  totals: AnalysisTotals;
+  previous: AnalysisTotals;
+  trend: AnalysisPoint[];
+  categories: AnalysisCategory[];
+  essential: number;
+  non_essential: number;
+  payees: { account_id: number; name: string; amount: number; count: number }[];
+  biggest: Txn[];
+  upcoming: { kind: string; name: string; date: string; amount: number; href: string }[];
 }

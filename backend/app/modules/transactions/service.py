@@ -1,5 +1,7 @@
 """Transaction rules shared by the API (and later by recurring items and imports)."""
 
+from datetime import date
+
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -37,6 +39,7 @@ def txn_out(t: Transaction) -> TransactionOut:
         ),
         tags=sorted(tag.name for tag in t.tags),
         notes=t.notes,
+        counts_for=t.counts_for,
     )
 
 
@@ -165,7 +168,16 @@ def apply_body(db: Session, t: Transaction, body: TransactionIn, is_new: bool) -
     t.bill_id = bill_id
     t.gmail_message_id = body.gmail_message_id or None
     t.notes = (body.notes or "").strip() or None
+    t.counts_for = counts_for_month(body.date, body.counts_for)
     t.tags = tags
+
+
+def counts_for_month(d: date, counts_for: date | None) -> date | None:
+    """The first day of the month to report in, or None when that's the date's own month."""
+    if counts_for is None:
+        return None
+    first = counts_for.replace(day=1)
+    return None if first == d.replace(day=1) else first
 
 
 def sync_inbox_status(db: Session, *message_ids: str | None) -> None:

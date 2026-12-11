@@ -33,6 +33,7 @@ def body_of(t: Transaction) -> TransactionIn:
         gmail_message_id=t.gmail_message_id,
         tags=[tag.name for tag in t.tags],
         notes=t.notes,
+        counts_for=t.counts_for,
     )
 
 

@@ -5,16 +5,18 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from ...db import get_db
-from ..accounts.models import Account
+from ..accounts.models import Account, AccountType
 from ..auth.security import current_user
 from ..budgets.models import BudgetCategory
 from ..budgets.service import categories_of, in_budget
 from ..categories.models import Category, Tag
 from ..rules.engine import run_on_new
+from .analysis import analysis
 from .bulk import bulk_edit, similar
 from .models import Transaction, TransactionType
 from .running import RUNNING_TYPES, Running, statement_balances
 from .schemas import (
+    Analysis,
     BulkDeleteIn,
     BulkDeleteOut,
     BulkEditIn,
@@ -38,6 +40,7 @@ def _filtered(
     category_id: int | None,
     uncategorised: bool,
     essential: bool | None,
+    invested: bool,
     budget_id: int | None,
     no_budget: bool,
     bill_id: int | None,
@@ -58,6 +61,15 @@ def _filtered(
     if essential is not None:  # spending in essential (or non-essential) expense categories
         cats = select(Category.id).where(Category.kind == "expense", Category.essential.is_(essential))
         q = q.where(Transaction.category_id.in_(cats), Transaction.type == TransactionType.withdrawal.value)
+    if invested:  # money moved into an investment account (as the Analysis "Invested" figure counts it)
+        src, dst = aliased(Account), aliased(Account)
+        into = (
+            select(Transaction.id)
+            .join(src, Transaction.source_id == src.id)
+            .join(dst, Transaction.destination_id == dst.id)
+            .where(dst.type == AccountType.investment.value, src.type != AccountType.investment.value)
+        )
+        q = q.where(Transaction.type == TransactionType.transfer.value, Transaction.id.in_(into))
     if no_budget:
         q = q.where(Transaction.budget_id.is_(None), Transaction.type == TransactionType.withdrawal.value)
         counted = list(db.scalars(select(BudgetCategory.category_id)))  # categories a budget counts by itself
@@ -104,6 +116,7 @@ def list_transactions(
     category_id: int | None = None,
     uncategorised: bool = False,
     essential: bool | None = None,
+    invested: bool = False,
     budget_id: int | None = None,
     no_budget: bool = False,
     bill_id: int | None = None,
@@ -124,6 +137,7 @@ def list_transactions(
         category_id=category_id,
         uncategorised=uncategorised,
         essential=essential,
+        invested=invested,
         budget_id=budget_id,
         no_budget=no_budget,
         bill_id=bill_id,
@@ -197,6 +211,18 @@ def delete_transactions(body: BulkDeleteIn, db: Session = Depends(get_db)) -> Bu
     reopen_statements(db, imports)
     db.commit()
     return BulkDeleteOut(deleted=len(found))
+
+
+@router.get("/analysis", response_model=Analysis)
+def spend_analysis(
+    account_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    db: Session = Depends(get_db),
+) -> Analysis:
+    """Inflow, outflow, cash flow and invested over a period (this month when no dates), the trend,
+    top categories and payees, against the same length of time just before; plus what's due soon."""
+    return analysis(db, account_id, date_from, date_to)
 
 
 @router.post("/bulk", response_model=BulkEditOut)

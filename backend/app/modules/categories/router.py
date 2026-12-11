@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from ...core.dates import month_bounds
 from ...db import get_db
 from ..auth.security import current_user
-from ..transactions.models import Transaction, TransactionType, transaction_tag
+from ..transactions.models import Transaction, TransactionType, report_date, transaction_tag
 from .models import Category, Tag
 from .schemas import CategoryIn, CategoryOut, CategoryPatch, TagIn, TagOut
 
@@ -32,7 +32,7 @@ def list_categories(db: Session = Depends(get_db)) -> list[CategoryOut]:
         db.execute(
             select(Transaction.category_id, func.sum(Transaction.amount))
             .where(Transaction.type == TransactionType.withdrawal.value)
-            .where(Transaction.date >= start, Transaction.date < end)
+            .where(report_date >= start, report_date < end)
             .group_by(Transaction.category_id)
         ).all()
     )

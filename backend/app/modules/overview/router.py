@@ -14,7 +14,7 @@ from ..categories.models import Category
 from ..emergency.service import summary as emergency_summary
 from ..investments.service import summary as investment_summary
 from ..loans.service import all_loans, loan_dues
-from ..transactions.models import Transaction, TransactionType
+from ..transactions.models import Transaction, TransactionType, report_date
 from ..transactions.service import txn_out
 from .schemas import CategorySpend, Overview
 
@@ -39,7 +39,7 @@ def overview(month: str | None = None, db: Session = Depends(get_db)) -> Overvie
     stats = account_stats(db, [a.id for a in balance_accounts])
     accounts = [account_out(a, stats.get(a.id)) for a in balance_accounts]
 
-    in_month = (Transaction.date >= start) & (Transaction.date < end)
+    in_month = (report_date >= start) & (report_date < end)
     totals = {
         t: int(v or 0)
         for t, v in db.execute(

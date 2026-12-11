@@ -56,6 +56,12 @@ function RunningBalance({ t }: { t: Txn }) {
 }
 
 /** One `.txn` list row. */
+/** "December 2026", or "Dec" (short). */
+export function reportMonthName(iso: string, short = false): string {
+  const [y, m] = iso.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('en-IN', short ? { month: 'short' } : { month: 'long', year: 'numeric' });
+}
+
 export function TxnRow({
   t,
   onClick,
@@ -78,6 +84,11 @@ export function TxnRow({
         <div className="cat">
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{txnTitle(t)}</span>
           {t.bill && <span className="badge coral">Bill · {t.bill.name}</span>}
+          {t.counts_for && (
+            <span className="badge brand" title={`Counts for ${reportMonthName(t.counts_for)} in the month reports`}>
+              <Icon name="calendar" size={11} /> {reportMonthName(t.counts_for, true)}
+            </span>
+          )}
           {t.tags.map((tag) => (
             <span key={tag} className="badge neutral">
               #{tag}

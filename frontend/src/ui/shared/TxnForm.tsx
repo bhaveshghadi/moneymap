@@ -44,9 +44,9 @@ function initial(txn?: Txn, d: TxnDefaults = {}) {
       description: txn.description,
       sourceId: txn.type !== 'deposit' ? String(txn.source.id) : '',
       destId: txn.type !== 'withdrawal' ? String(txn.destination.id) : '',
-      // who was paid isn't asked: the server keeps the payee a transaction already has
-      sourceName: '',
-      destName: '',
+      // the payee, shown unless it's only a stand-in (the category's name); empty keeps what it has
+      sourceName: txn.type === 'deposit' ? txn.source.name : '',
+      destName: txn.type === 'withdrawal' ? txn.destination.name : '',
       categoryId: txn.category ? String(txn.category.id) : '',
       budgetId: txn.budget ? String(txn.budget.id) : '',
       billId: txn.bill ? String(txn.bill.id) : 'none',
@@ -54,6 +54,7 @@ function initial(txn?: Txn, d: TxnDefaults = {}) {
       notes: txn.notes ?? '',
       gmailId: txn.gmail?.id ?? '',
       gmailSubject: txn.gmail?.subject ?? '',
+      shift: txn.counts_for ? monthsBetween(txn.date, txn.counts_for) : 0,
     };
   }
   return {
@@ -73,7 +74,26 @@ function initial(txn?: Txn, d: TxnDefaults = {}) {
     notes: d.notes ?? '',
     gmailId: d.gmail_message_id ?? '',
     gmailSubject: d.gmail_subject ?? '',
+    shift: 0, // months from the date's month to the one the reports count it in
   };
+}
+
+/** 'YYYY-MM-01' of the month `n` months after the date's month. */
+function shiftMonth(iso: string, n: number): string {
+  const [y, m] = iso.split('-').map(Number);
+  const i = y * 12 + (m - 1) + n;
+  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}-01`;
+}
+
+function monthsBetween(from: string, to: string): number {
+  const [y1, m1] = from.split('-').map(Number);
+  const [y2, m2] = to.split('-').map(Number);
+  return (y2 - y1) * 12 + (m2 - m1);
+}
+
+function monthName(iso: string): string {
+  const [y, m] = iso.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 }
 
 export function TxnForm({ txn, defaults, onClose }: { txn?: Txn; defaults?: TxnDefaults; onClose: () => void }) {
@@ -98,8 +118,18 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
   const categories = useApi<Category[]>('/categories');
   const selectedCat = (categories.data ?? []).find((c) => String(c.id) === f.categoryId);
   const tags = useApi<Tag[]>('/tags');
-  const budgets = useApi<BudgetMonth>(`/budgets?month=${f.date.slice(0, 7)}`);
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(f.date);
+  const reportMonth = validDate ? shiftMonth(f.date, f.shift) : '';
+  const budgets = useApi<BudgetMonth>(`/budgets?month=${(reportMonth || todayIso()).slice(0, 7)}`);
   const bills = useApi<Bill[]>('/bills');
+  const payees = useApi<Account[]>('/accounts?type=expense&type=revenue');
+  // names that are only stand-ins (a category's name, "Spending", "Income") aren't real payees
+  const standIn = new Set([...(categories.data ?? []).map((c) => c.name.toLowerCase()), 'spending', 'income']);
+  const payeeName = f.type === 'withdrawal' ? f.destName : f.sourceName;
+  const payeeShown = categories.data && standIn.has(payeeName.trim().toLowerCase()) ? '' : payeeName;
+  const payeeOptions = (payees.data ?? []).filter(
+    (a) => a.type === (f.type === 'withdrawal' ? 'expense' : 'revenue') && !standIn.has(a.name.toLowerCase()),
+  );
 
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
   // Inactive accounts are hidden, except the one this transaction already uses.
@@ -124,12 +154,13 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
       tags: f.tags.split(',').map((s) => s.trim()).filter(Boolean),
       notes: f.notes || null,
       gmail_message_id: f.gmailId || null,
+      counts_for: f.shift && reportMonth ? reportMonth : null,
     };
     if (f.type === 'withdrawal') {
       body.source_id = f.sourceId ? Number(f.sourceId) : null;
-      if (f.destName) body.destination_name = f.destName; // from an Inbox alert: kept, not shown
+      if (payeeShown.trim()) body.destination_name = payeeShown.trim(); // empty: the server keeps or makes a stand-in
     } else if (f.type === 'deposit') {
-      if (f.sourceName) body.source_name = f.sourceName;
+      if (payeeShown.trim()) body.source_name = payeeShown.trim();
       body.destination_id = f.destId ? Number(f.destId) : null;
     } else {
       body.source_id = f.sourceId ? Number(f.sourceId) : null;
@@ -251,6 +282,25 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
             <input id="tx-date" type="date" className="inp" value={f.date} onChange={(e) => set('date', e.target.value)} required />
           </div>
         </div>
+        {validDate && (
+          <div className="field">
+            <label htmlFor="tx-month">
+              Counts for <span className="muted" style={{ fontWeight: 400 }}>(month in reports)</span>
+            </label>
+            <select id="tx-month" className="inp" value={f.shift} onChange={(e) => set('shift', Number(e.target.value))}>
+              {[...new Set([-1, 0, 1, f.shift])].sort((a, b) => a - b).map((n) => (
+                <option key={n} value={n}>
+                  {n === 0 ? 'Same month' : n === 1 ? 'Next month' : n === -1 ? 'Previous month' : 'Another month'} ({monthName(shiftMonth(f.date, n))})
+                </option>
+              ))}
+            </select>
+            {f.shift !== 0 && (
+              <div className="hint">
+                Overview, Budgets and Analysis count it in {monthName(reportMonth)}. Balances still use the date.
+              </div>
+            )}
+          </div>
+        )}
 
         {f.type === 'withdrawal' && ownSelect(f.sourceId, (v) => set('sourceId', v), 'Paid from', 'tx-src', false, true)}
         {f.type === 'deposit' && ownSelect(f.destId, (v) => set('destId', v), 'Into account', 'tx-dst')}
@@ -261,6 +311,28 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
           </div>
         )}
 
+        {f.type !== 'transfer' && (
+          <div className="field">
+            <label htmlFor="tx-payee">
+              {f.type === 'withdrawal' ? 'Paid to' : 'Received from'} <span className="muted" style={{ fontWeight: 400 }}>(optional)</span>
+            </label>
+            <input
+              id="tx-payee"
+              className="inp"
+              list="tx-payee-list"
+              value={payeeShown}
+              onChange={(e) => set(f.type === 'withdrawal' ? 'destName' : 'sourceName', e.target.value)}
+              maxLength={120}
+              placeholder={f.type === 'withdrawal' ? 'e.g. Zomato, Ramesh — leave empty if unsure' : 'e.g. Employer — leave empty if unsure'}
+              autoComplete="off"
+            />
+            <datalist id="tx-payee-list">
+              {payeeOptions.map((a) => (
+                <option key={a.id} value={a.name} />
+              ))}
+            </datalist>
+          </div>
+        )}
         {f.type !== 'transfer' && (
           <div className="field">
             <label htmlFor="tx-cat" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

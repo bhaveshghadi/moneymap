@@ -10,7 +10,7 @@ from ..categories.models import Category
 from ..loans.service import monthly_emis
 from ..piggybanks.models import PiggyBank
 from ..piggybanks.router import monthly_needed, piggy_out, saved_map
-from ..transactions.models import Transaction, TransactionType
+from ..transactions.models import Transaction, TransactionType, report_date
 from .models import EmergencyFund
 from .schemas import (
     EmergencyCategory,
@@ -55,7 +55,7 @@ def essential_history(db: Session, average_months: int, today: date | None = Non
     start = max(add_months(this_month, -average_months), first_txn.replace(day=1))
     if start >= this_month:
         return []
-    ym = func.strftime("%Y-%m", Transaction.date)
+    ym = func.strftime("%Y-%m", report_date)
     sums = dict(
         db.execute(
             select(ym, func.sum(Transaction.amount))
@@ -63,10 +63,9 @@ def essential_history(db: Session, average_months: int, today: date | None = Non
             .where(
                 Transaction.type == TransactionType.withdrawal.value,
                 Category.essential.is_(True),
-                Transaction.loan_id.is_(None),
                 Transaction.loan_id.is_(None),  # loan EMIs are added from the loans themselves
-                Transaction.date >= start,
-                Transaction.date < this_month,
+                report_date >= start,
+                report_date < this_month,
             )
             .group_by(ym)
         ).all()
@@ -100,8 +99,8 @@ def breakdown(db: Session, history: list[EmergencyMonth]) -> list[EmergencyCateg
             Transaction.type == TransactionType.withdrawal.value,
             Category.essential.is_(True),
             Transaction.loan_id.is_(None),
-            Transaction.date >= w[0],
-            Transaction.date < w[1],
+            report_date >= w[0],
+            report_date < w[1],
         )
         .group_by(Category.id)
     ).all()
@@ -137,25 +136,25 @@ def one_offs(db: Session, history: list[EmergencyMonth]) -> list[EmergencyOneOff
         .where(
             Transaction.type == TransactionType.withdrawal.value,
             Category.essential.is_(True),
-            Transaction.date >= w[0],
-            Transaction.date < w[1],
+            report_date >= w[0],
+            report_date < w[1],
         )
     ).all()
     out = []
     for t, c in candidates:
-        total = month_total.get(t.date.strftime("%Y-%m")) or 0
+        month = (t.counts_for or t.date).replace(day=1)  # the month it's reported in
+        total = month_total.get(month.strftime("%Y-%m")) or 0
         if total <= 0 or t.amount * 100 < total * ONE_OFF_SHARE:
             continue
         lo, hi = int(t.amount * (1 - ONE_OFF_SIMILAR)), int(t.amount * (1 + ONE_OFF_SIMILAR))
-        month = t.date.replace(day=1)
         recurs = db.scalar(
             select(func.count(Transaction.id)).where(
                 Transaction.type == TransactionType.withdrawal.value,
                 Transaction.category_id == c.id,
                 Transaction.amount.between(lo, hi),
-                Transaction.date >= add_months(month, -ONE_OFF_LOOKBACK),
-                Transaction.date < add_months(month, ONE_OFF_LOOKBACK + 1),
-                or_(Transaction.date < month, Transaction.date >= add_months(month, 1, 1)),
+                report_date >= add_months(month, -ONE_OFF_LOOKBACK),
+                report_date < add_months(month, ONE_OFF_LOOKBACK + 1),
+                or_(report_date < month, report_date >= add_months(month, 1, 1)),
             )
         )
         if recurs:

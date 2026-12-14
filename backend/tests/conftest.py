@@ -28,10 +28,11 @@ def _wipe():
     the next setup is quick): each test starts from a fresh install."""
     from sqlalchemy import delete
 
-    from app.core.users import Login, users_session
+    from app.core.users import Login, SmsKey, users_session
     from app.db import Base, engine_for, users_root
 
     with users_session() as db:
+        db.execute(delete(SmsKey))
         db.execute(delete(Login))
         db.commit()
     root = users_root()

@@ -8,11 +8,11 @@ import sqlite3
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from ...config import get_settings
-from ...core.users import Login, users_session
+from ...core.users import Login, SmsKey, users_session
 from ...db import dispose_engine, user_db_path, user_root
 from ..auth.security import current_user, hash_password
 from ..auth.service import prepare_user_data
@@ -152,6 +152,7 @@ def delete_user(uid: int, body: UserDelete, me: Login = Depends(admin)) -> None:
         if u.is_admin and _other_active_admins(db, uid) == 0:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "There must always be an admin who can sign in.")
         username = u.username
+        db.execute(delete(SmsKey).where(SmsKey.user_id == uid))  # their phones can't send any more
         db.delete(u)
         db.commit()
     keep = get_settings().data_dir / "deleted-users" / f"{username}-{uid}-{_now():%Y%m%d%H%M%S}"

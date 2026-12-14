@@ -172,6 +172,7 @@ def create_card(body: CardIn, db: Session = Depends(get_db)) -> CardDetail:
         account_id=a.id,
         bank=(body.bank or "").strip() or None,
         last4=body.last4,
+        linked_cards=[c.model_dump() for c in body.linked_cards if c.last4 != body.last4] or None,
         network=body.network,
         credit_limit=body.credit_limit,
         min_due_pct=body.min_due_pct,
@@ -220,6 +221,8 @@ def update_card(account_id: int, body: CardPatch, db: Session = Depends(get_db))
     if "last4" in data:
         card.last4 = data["last4"]
         a.account_number = data["last4"]
+    if body.linked_cards is not None:
+        card.linked_cards = [c.model_dump() for c in body.linked_cards if c.last4 != card.last4] or None
     for k in ("network", "color"):
         if data.get(k) is not None or (k == "network" and "network" in data):
             setattr(card, k, data[k])

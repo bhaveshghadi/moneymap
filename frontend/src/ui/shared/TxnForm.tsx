@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import type { Account, Bill, BudgetMonth, Category, Tag, Txn, TxnType } from '../lib/types';
 import { api } from '../lib/api';
-import { paiseToInput, toPaise, todayIso } from '../lib/format';
+import { CURRENCIES, paiseToInput, toPaise, todayIso } from '../lib/format';
 import { useApi, useShell } from '../contexts/ShellCtx';
 import { Dialog, useDialogClose } from '../primitives/Dialog';
 import { Button } from '../primitives/Button';
@@ -15,6 +15,8 @@ export interface TxnDefaults {
   type?: TxnType;
   date?: string;
   amount?: number; // paise
+  foreign_currency?: string;
+  foreign_amount?: number; // hundredths
   description?: string;
   source_id?: number;
   destination_id?: number;
@@ -55,6 +57,8 @@ function initial(txn?: Txn, d: TxnDefaults = {}) {
       gmailId: txn.gmail?.id ?? '',
       gmailSubject: txn.gmail?.subject ?? '',
       shift: txn.counts_for ? monthsBetween(txn.date, txn.counts_for) : 0,
+      fxCur: txn.foreign_currency ?? '',
+      fxAmt: txn.foreign_amount ? paiseToInput(txn.foreign_amount) : '',
     };
   }
   return {
@@ -75,6 +79,8 @@ function initial(txn?: Txn, d: TxnDefaults = {}) {
     gmailId: d.gmail_message_id ?? '',
     gmailSubject: d.gmail_subject ?? '',
     shift: 0, // months from the date's month to the one the reports count it in
+    fxCur: d.foreign_currency ?? '',
+    fxAmt: d.foreign_amount ? paiseToInput(d.foreign_amount) : '',
   };
 }
 
@@ -122,16 +128,19 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
   const reportMonth = validDate ? shiftMonth(f.date, f.shift) : '';
   const budgets = useApi<BudgetMonth>(`/budgets?month=${(reportMonth || todayIso()).slice(0, 7)}`);
   const bills = useApi<Bill[]>('/bills');
-  const payees = useApi<Account[]>('/accounts?type=expense&type=revenue');
+  // No "Paid to" field (the user's choice): a payee from the Inbox / statement or an older entry is kept as it is.
   // names that are only stand-ins (a category's name, "Spending", "Income") aren't real payees
   const standIn = new Set([...(categories.data ?? []).map((c) => c.name.toLowerCase()), 'spending', 'income']);
   const payeeName = f.type === 'withdrawal' ? f.destName : f.sourceName;
   const payeeShown = categories.data && standIn.has(payeeName.trim().toLowerCase()) ? '' : payeeName;
-  const payeeOptions = (payees.data ?? []).filter(
-    (a) => a.type === (f.type === 'withdrawal' ? 'expense' : 'revenue') && !standIn.has(a.name.toLowerCase()),
-  );
 
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
+  const [showFx, setShowFx] = useState(false);
+  const fxRate = (() => {
+    const inr = toPaise(f.amount);
+    const fx = f.fxCur ? toPaise(f.fxAmt) : null;
+    return inr && fx && inr > 0 && fx > 0 ? (inr / fx).toFixed(2) : null;
+  })();
   // Inactive accounts are hidden, except the one this transaction already uses.
   const own = accounts.data ?? [];
   const keepOwn = txn ? [txn.source, txn.destination].filter((a) => ['asset', 'cash', 'credit_card', 'emi_plan', 'loan', 'investment'].includes(a.type) && !own.some((o) => o.id === a.id)) : [];
@@ -142,6 +151,8 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
     setError(null);
     const amount = toPaise(f.amount);
     if (amount === null || amount <= 0) return setError('Enter an amount greater than zero, e.g. 1250 or 1250.50');
+    const fx = f.fxCur && f.fxAmt.trim() ? toPaise(f.fxAmt) : null;
+    if (f.fxCur && f.fxAmt.trim() && (fx === null || fx <= 0)) return setError(`Enter the ${f.fxCur} amount, e.g. 5 or 12.99`);
     const body: Record<string, unknown> = {
       type: f.type,
       date: f.date,
@@ -155,6 +166,8 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
       notes: f.notes || null,
       gmail_message_id: f.gmailId || null,
       counts_for: f.shift && reportMonth ? reportMonth : null,
+      foreign_currency: fx ? f.fxCur : null,
+      foreign_amount: fx ? fx : null,
     };
     if (f.type === 'withdrawal') {
       body.source_id = f.sourceId ? Number(f.sourceId) : null;
@@ -258,7 +271,7 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
           <div className="note info" style={{ marginBottom: 14 }}>
             <Icon name="mail" size={15} />
             <span style={{ flex: 1, minWidth: 0 }}>
-              From email: <b>{f.gmailSubject || '(no subject)'}</b>
+              {f.gmailId.startsWith('sms-') ? 'From ' : 'From email: '}<b>{f.gmailSubject || '(no subject)'}</b>
             </span>
             <button type="button" className="prov" onClick={() => setF((p) => ({ ...p, gmailId: '', gmailSubject: '' }))} title="Unlink the email">
               <Icon name="unlink" size={13} /> Unlink
@@ -276,12 +289,35 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
           <div className="field">
             <label htmlFor="tx-amt">Amount (₹)</label>
             <input id="tx-amt" className="inp" inputMode="decimal" value={f.amount} onChange={(e) => set('amount', e.target.value)} required placeholder="0.00" />
+            {!f.amount && f.fxCur && f.fxAmt && <div className="hint">Enter the rupees charged for {f.fxCur} {f.fxAmt}: from your card statement or bank app.</div>}
           </div>
           <div className="field">
             <label htmlFor="tx-date">Date</label>
             <input id="tx-date" type="date" className="inp" value={f.date} onChange={(e) => set('date', e.target.value)} required />
           </div>
         </div>
+        {f.type !== 'transfer' && (showFx || f.fxCur ? (
+          <div className="field">
+            <label htmlFor="tx-fx-amt">
+              Paid in another currency <span className="muted" style={{ fontWeight: 400 }}>(optional)</span>
+            </label>
+            <div style={{ display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr) auto', gap: 8 }}>
+              <select className="inp" aria-label="Currency" value={f.fxCur} onChange={(e) => set('fxCur', e.target.value)}>
+                <option value="">—</option>
+                {CURRENCIES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+              <input id="tx-fx-amt" className="inp" inputMode="decimal" value={f.fxAmt} onChange={(e) => set('fxAmt', e.target.value)} placeholder="e.g. 5.00" disabled={!f.fxCur} />
+              <Button variant="ghost" size="sm" icon="x" aria-label="Not paid in another currency" onClick={() => { setF((p) => ({ ...p, fxCur: '', fxAmt: '' })); setShowFx(false); }} />
+            </div>
+            {fxRate && <div className="hint">1 {f.fxCur} = ₹{fxRate} with the amount above (card markup and GST are charged separately).</div>}
+          </div>
+        ) : (
+          <div style={{ marginTop: -6, marginBottom: 10 }}>
+            <button type="button" className="link-btn" style={{ fontSize: 12.5 }} onClick={() => setShowFx(true)}>Paid in another currency?</button>
+          </div>
+        ))}
         {validDate && (
           <div className="field">
             <label htmlFor="tx-month">
@@ -311,28 +347,6 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
           </div>
         )}
 
-        {f.type !== 'transfer' && (
-          <div className="field">
-            <label htmlFor="tx-payee">
-              {f.type === 'withdrawal' ? 'Paid to' : 'Received from'} <span className="muted" style={{ fontWeight: 400 }}>(optional)</span>
-            </label>
-            <input
-              id="tx-payee"
-              className="inp"
-              list="tx-payee-list"
-              value={payeeShown}
-              onChange={(e) => set(f.type === 'withdrawal' ? 'destName' : 'sourceName', e.target.value)}
-              maxLength={120}
-              placeholder={f.type === 'withdrawal' ? 'e.g. Zomato, Ramesh — leave empty if unsure' : 'e.g. Employer — leave empty if unsure'}
-              autoComplete="off"
-            />
-            <datalist id="tx-payee-list">
-              {payeeOptions.map((a) => (
-                <option key={a.id} value={a.name} />
-              ))}
-            </datalist>
-          </div>
-        )}
         {f.type !== 'transfer' && (
           <div className="field">
             <label htmlFor="tx-cat" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

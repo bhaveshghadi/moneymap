@@ -1,7 +1,9 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 
 from . import models  # noqa: F401  (registers every table before the routers use them)
 from .config import APP_VERSION
@@ -17,6 +19,7 @@ from .modules.cards.emi import router as emi_router
 from .modules.cards.router import router as cards_router
 from .modules.categories.router import router as categories_router
 from .modules.emergency.router import router as emergency_router
+from .modules.gmail.auto import start_auto_checks
 from .modules.gmail.fetch import recover_stuck_runs
 from .modules.gmail.inbox_router import router as inbox_router
 from .modules.gmail.router import router as gmail_router
@@ -31,6 +34,8 @@ from .modules.piggybanks.router import router as piggybanks_router
 from .modules.reset.router import router as reset_router
 from .modules.rules.router import router as rules_router
 from .modules.savings.router import router as savings_router
+from .modules.sms.router import keys_router as sms_keys_router
+from .modules.sms.router import receive_router as sms_router
 from .modules.statements.router import router as statements_router
 from .modules.transactions.router import router as transactions_router
 from .modules.users.router import router as users_router
@@ -43,10 +48,14 @@ async def lifespan(_app: FastAPI):
     for uid in all_user_ids():
         with as_user(uid):
             recover_stuck_runs()  # a restart kills Gmail fetch threads; don't leave them "running"
-    stop = start_daily_updates()  # mutual fund prices from AMFI, once a day after 9 pm
+    stops = [
+        start_daily_updates(),  # mutual fund prices from AMFI, once a day after 9 pm
+        start_auto_checks(),  # new bank emails into the Inbox, for people who switched it on
+    ]
     yield
-    if stop is not None:
-        stop.set()
+    for stop in stops:
+        if stop is not None:
+            stop.set()
 
 
 app = FastAPI(
@@ -57,6 +66,18 @@ app = FastAPI(
     openapi_url="/api/openapi.json",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def _bad_request(request: Request, exc: RequestValidationError):  # noqa: ANN201
+    """A phone's SMS that doesn't fit is logged (which field, never the text) so a Shortcut can be fixed."""
+    if request.url.path == "/api/sms":
+        fields = sorted(
+            {f"{'.'.join(str(p) for p in e.get('loc', ())[1:]) or 'body'}: {e.get('type')}" for e in exc.errors()}
+        )
+        logging.getLogger("moneymap.sms").warning("SMS refused: request body not as expected (%s)", ", ".join(fields))
+    return await request_validation_exception_handler(request, exc)
+
 
 # Every request runs as the signed-in person: their own database file (app/db.py).
 app.add_middleware(SessionUserMiddleware)
@@ -83,6 +104,8 @@ for r in (
     guide_router,
     gmail_router,
     inbox_router,
+    sms_keys_router,
+    sms_router,  # the only one a phone reaches with a key instead of a sign-in
     statements_router,
     reset_router,
     users_router,

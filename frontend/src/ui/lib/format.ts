@@ -21,6 +21,21 @@ export const inrCompact = (n: number): string => {
 /** Paise (API) -> rupees (Money component). */
 export const rs = (paise: number): number => paise / 100;
 
+/** Currencies the transaction form offers for a foreign amount (same list as the server's core/fx.py). */
+export const CURRENCIES = [
+  'USD', 'EUR', 'GBP', 'AED', 'SGD', 'THB', 'JPY', 'AUD', 'CAD', 'CHF', 'MYR', 'HKD', 'NZD', 'SAR',
+  'QAR', 'OMR', 'KWD', 'BHD', 'LKR', 'NPR', 'CNY', 'KRW', 'IDR', 'VND', 'ZAR', 'SEK', 'NOK', 'DKK',
+];
+
+/** A foreign amount (hundredths) as "US$5.00", "€12.50". */
+export function fmtForeign(currency: string, hundredths: number): string {
+  try {
+    return new Intl.NumberFormat('en-IN', { style: 'currency', currency, minimumFractionDigits: 2 }).format(hundredths / 100);
+  } catch {
+    return `${currency} ${(hundredths / 100).toFixed(2)}`;
+  }
+}
+
 /** User-typed rupees ("1,234.50") -> integer paise, or null if not a number. */
 export function toPaise(input: string): number | null {
   const clean = input.replace(/[₹,\s]/g, '');

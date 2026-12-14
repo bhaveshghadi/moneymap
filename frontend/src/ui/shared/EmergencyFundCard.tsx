@@ -7,7 +7,7 @@ import { useTxn } from '../contexts/TxnCtx';
 import { CategoryGlyph } from '../primitives/CategoryGlyph';
 import type { Account, Emergency, EmergencyStatus, Piggy, Txn } from '../lib/types';
 import { fmtDate, inr, monthLabel, monthRange, paiseToInput, rs, toPaise } from '../lib/format';
-import { useMask } from '../contexts/MaskCtx';
+import { useHidden } from '../contexts/MaskCtx';
 import { Button } from '../primitives/Button';
 import { Money } from '../primitives/Money';
 import { Icon } from '../primitives/Icon';
@@ -285,7 +285,7 @@ function EmergencyFormBody({ data }: { data: Emergency }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmOff, setConfirmOff] = useState(false);
-  const { masked } = useMask();
+  const masked = useHidden();
 
   // Live preview: the typical month for the current choices, and the target for every length.
   const estimate = data.estimates.find((x) => String(x.average_months) === average);

@@ -5,7 +5,7 @@ import type { Account, Loan, LoanFirstInterest, LoanInterestBasis, LoanMethod, L
 import { api, ApiError } from '../lib/api';
 import { fmtDate, rs } from '../lib/format';
 import { useApi, useShell } from '../contexts/ShellCtx';
-import { useMask } from '../contexts/MaskCtx';
+import { useHidden } from '../contexts/MaskCtx';
 import { Dialog, useDialogClose } from '../primitives/Dialog';
 import { Button } from '../primitives/Button';
 import { CategoryGlyph } from '../primitives/CategoryGlyph';
@@ -267,7 +267,7 @@ export function StatementEvents({
   canChange: boolean;
 }) {
   const banks = useApi<Account[]>('/accounts?type=asset&type=cash&include_inactive=false');
-  const { masked } = useMask(); // the statement's own line has amounts in it
+  const masked = useHidden(); // the statement's own line has amounts in it
   if (!events.length) return null;
   return (
     <div className="field">

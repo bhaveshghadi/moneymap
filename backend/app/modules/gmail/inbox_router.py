@@ -1,10 +1,12 @@
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ...db import get_db
-from ..accounts.models import BALANCE_TYPES, Account
+from ..accounts.models import BALANCE_TYPES, Account, AccountType
 from ..auth.security import current_user
 from ..transactions.models import Transaction
 from ..transactions.service import txn_out
@@ -37,6 +39,21 @@ def _linked(db: Session, ids: list[str]) -> dict[str, int]:
     )
 
 
+def account_for_last4(db: Session, last4: str) -> int | None:
+    """The one active bank, cash or credit card account whose number (or a card's last 4 digits, its
+    own or a linked card's) ends in `last4`; None when there's none or more than one."""
+    from ..cards.models import card_numbers
+
+    cards = card_numbers(db)
+    types = [str(t) for t in BALANCE_TYPES] + [str(AccountType.credit_card)]
+    matches = [
+        a.id
+        for a in db.scalars(select(Account).where(Account.type.in_(types), Account.active.is_(True)))
+        if (a.account_number or "").replace(" ", "").endswith(last4) or last4 in cards.get(a.id, ())
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def suggestion_for(db: Session, m: GmailMessage) -> AlertSuggestionOut | None:
     """Transaction pre-fill for an alert email; None for statements and other emails."""
     if m.attachments and m.doc_type != "transaction_alert":
@@ -44,16 +61,7 @@ def suggestion_for(db: Session, m: GmailMessage) -> AlertSuggestionOut | None:
     s = parse_alert(m.subject, m.body_text or m.snippet, m.sent_at)
     if s is None:
         return None
-    account_id = None
-    if s.account_last4:
-        matches = [
-            a.id
-            for a in db.scalars(
-                select(Account).where(Account.type.in_([str(t) for t in BALANCE_TYPES]), Account.active.is_(True))
-            )
-            if (a.account_number or "").replace(" ", "").endswith(s.account_last4)
-        ]
-        account_id = matches[0] if len(matches) == 1 else None
+    account_id = account_for_last4(db, s.account_last4) if s.account_last4 else None
     from ..categories.models import Category
     from ..rules.engine import Probe, active_rules, plan_for
 
@@ -61,7 +69,7 @@ def suggestion_for(db: Session, m: GmailMessage) -> AlertSuggestionOut | None:
     plan = plan_for(
         Probe(
             type=s.type,
-            amount=s.amount,
+            amount=s.amount or 0,
             description=f"{merchant} {m.subject or ''}",
             payee=merchant,
             account_ids={account_id} if account_id else set(),
@@ -80,6 +88,8 @@ def suggestion_for(db: Session, m: GmailMessage) -> AlertSuggestionOut | None:
         category_id=cat.id if cat is not None and cat.kind == wanted else None,
         payee=plan.payee,
         rule=plan.title,
+        foreign_currency=s.foreign_currency,
+        foreign_amount=s.foreign_amount,
     )
 
 
@@ -93,6 +103,7 @@ def list_inbox(
     status_: str = Query(default="new", alias="status", pattern="^(new|handled|ignored|all)$"),
     q: str | None = Query(default=None, max_length=200),
     mailbox_id: int | None = Query(default=None),  # only the emails from this Gmail account
+    source: str | None = Query(default=None, pattern="^(email|sms)$"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
@@ -103,6 +114,8 @@ def list_inbox(
         query = query.where(GmailMessage.status == status_)
     if mailbox_id is not None:
         query = query.where(GmailMessage.mailbox_id == mailbox_id)
+    if source:
+        query = query.where(GmailMessage.source == source)
     if q and q.strip():
         like = f"%{q.strip()}%"
         query = query.where(
@@ -136,7 +149,29 @@ def _detail(db: Session, m: GmailMessage) -> InboxDetail:
     out.transaction_count = len(txns)
     out.suggestion = suggestion_for(db, m)
     out.is_alert = out.suggestion is not None
+    if out.suggestion is not None and not txns:
+        out.looks_recorded = [txn_out(t) for t in looks_recorded(db, out.suggestion)]
     return out
+
+
+def looks_recorded(db: Session, s: AlertSuggestionOut) -> list[Transaction]:
+    """Transactions already in MoneyMap that may be this alert: same amount (or, for a foreign payment
+    without rupees, the same foreign amount) and direction within 2 days
+    (and the same account, when the alert's account is known)."""
+    same = (
+        Transaction.amount == s.amount
+        if s.amount is not None
+        else (Transaction.foreign_currency == s.foreign_currency) & (Transaction.foreign_amount == s.foreign_amount)
+    )
+    q = select(Transaction).where(
+        same,
+        Transaction.type == s.type,
+        Transaction.date.between(s.date - timedelta(days=2), s.date + timedelta(days=2)),
+    )
+    if s.account_id is not None:
+        side = Transaction.source_id if s.type == "withdrawal" else Transaction.destination_id
+        q = q.where(side == s.account_id)
+    return list(db.scalars(q.order_by(Transaction.date.desc()).limit(3)).unique())
 
 
 @router.get("/{mid}", response_model=InboxDetail)

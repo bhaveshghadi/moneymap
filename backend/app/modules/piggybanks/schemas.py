@@ -57,4 +57,6 @@ class PiggyOut(ORM):
     account_balance: int = 0
     account_available: int = 0  # the account's balance not yet set aside in any piggy bank
     monthly_needed: int | None = None  # to reach the target by the target date
+    month_due: int | None = None  # this month's share, from what was saved when the month began
+    month_set_aside: int = 0  # net amount set aside this month (from today's month start)
     is_emergency: bool = False  # the emergency fund's piggy bank (target set automatically)

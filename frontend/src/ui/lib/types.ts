@@ -111,6 +111,8 @@ export interface Txn {
   tags: string[];
   notes: string | null;
   counts_for?: string | null; // first day of the month the month reports count it in, when not its own
+  foreign_currency?: string | null; // paid in another currency …
+  foreign_amount?: number | null; // … this much (hundredths); amount stays the rupees
   // only when the list is for one bank / cash / card account
   balance_after?: number | null; // the account's balance after this transaction
   statement_balance?: number | null; // what the bank's statement printed
@@ -272,11 +274,19 @@ export interface CardCycle {
   official: boolean; // figures from the imported statement
 }
 
+/** Another card billed on a credit card (add-on / linked card). */
+export interface LinkedCard {
+  last4: string;
+  name: string | null;
+  network: string | null;
+}
+
 export interface Card {
   id: number; // the card's account id
   name: string;
   bank: string | null;
   last4: string | null;
+  linked_cards: LinkedCard[]; // add-on / linked cards billed on this card
   network: string | null;
   color: string;
   credit_limit: number;
@@ -389,6 +399,8 @@ export interface Piggy {
   account_balance: number;
   account_available: number; // the account's balance not yet set aside in any piggy bank
   monthly_needed: number | null;
+  month_due: number | null; // this month's share, from what was saved when the month began
+  month_set_aside: number; // net amount set aside this month
   is_emergency: boolean; // the emergency fund's piggy bank (target set automatically)
 }
 
@@ -547,6 +559,8 @@ export interface InboxItem {
   provider_id: string | null;
   doc_type: string | null;
   status: 'new' | 'handled' | 'ignored';
+  source: 'email' | 'sms';
+  twin_id: string | null; // same payment as this Inbox item from the other source (SMS vs email)
   attachments: InboxAttachment[];
   transaction_count: number;
   is_alert: boolean; // a transaction alert MoneyMap could read
@@ -554,7 +568,9 @@ export interface InboxItem {
 
 export interface AlertSuggestion {
   type: 'withdrawal' | 'deposit';
-  amount: number;
+  amount: number | null; // paise; null for a foreign payment whose rupee amount isn't in the alert
+  foreign_currency: string | null; // "USD 5.00" in the alert
+  foreign_amount: number | null; // hundredths
   date: string;
   merchant: string | null;
   account_last4: string | null;
@@ -569,6 +585,15 @@ export interface InboxDetail extends InboxItem {
   matched_query: string | null;
   transactions: Txn[];
   suggestion: AlertSuggestion | null;
+  looks_recorded: Txn[]; // not linked, but the same amount and direction within 2 days
+}
+
+export interface SmsKey {
+  id: number;
+  name: string;
+  hint: string; // the key's last 4 characters
+  created_at: string;
+  last_used_at: string | null;
 }
 
 export interface InboxPage {
@@ -1212,4 +1237,20 @@ export interface Analysis {
   payees: { account_id: number; name: string; amount: number; count: number }[];
   biggest: Txn[];
   upcoming: { kind: string; name: string; date: string; amount: number; href: string }[];
+}
+
+/** Automatic Gmail check (GET/PUT /gmail/auto). Times are the server's local time. */
+export interface GmailAuto {
+  on: boolean;
+  every: 5 | 15 | 30; // minutes
+  alerts: boolean;
+  statements: boolean;
+  providers: string[]; // bank / card ids, used when all_providers is off
+  all_providers: boolean; // every bank and card
+  custom: string[]; // your own Gmail searches, without dates
+  connected: boolean;
+  last_check_at: string | null;
+  last_new: number;
+  last_error: string | null;
+  next_check_at: string | null;
 }

@@ -234,10 +234,13 @@ def suggest_transfer_account(db: Session, account: Account, row: StatementRow) -
         return None, None
     cards = _active(db, AccountType.credit_card)
     digits = re.sub(r"\D", " ", row.raw)
+    from ..cards.models import card_numbers
+
+    numbers = card_numbers(db)
     for c in cards:
-        num = (c.account_number or "")[-4:]
-        if num and re.search(rf"(?<!\d){num}(?!\d)", digits):
-            return c.id, f"Card ending {num} is in the description"
+        for num in sorted({(c.account_number or "")[-4:], *numbers.get(c.id, ())}):
+            if num and re.search(rf"(?<!\d){num}(?!\d)", digits):
+                return c.id, f"Card ending {num} is in the description"
     if len(cards) == 1:
         return cards[0].id, "Your only credit card"
     return None, None

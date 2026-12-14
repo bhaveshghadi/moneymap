@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ...core.crypto import DecryptError, decrypt, encrypt
+from ...core.fx import find_foreign
 from ...core.once import one_at_a_time
 from ...db import get_db, user_dir
 from ..accounts.models import OWN_TYPES, Account, AccountType
@@ -229,10 +230,13 @@ def _match_account(db: Session, last4: str | None, doc_type: str | None = None) 
     a card statement, a bank or cash account for a bank statement (then any)."""
     if not last4:
         return None
+    from ..cards.models import card_numbers
+
+    cards = card_numbers(db)  # a card's own and linked cards' last 4 digits
     matches = []
     for a in db.scalars(select(Account).where(Account.type.in_(BALANCE_TYPES), Account.active.is_(True))):
         digits = "".join(ch for ch in (a.account_number or "") if ch.isdigit())
-        if digits.endswith(last4):
+        if digits.endswith(last4) or last4 in cards.get(a.id, ()):
             matches.append(a)
     want_card = doc_type == "card_statement"
     preferred = [a for a in matches if (a.type == AccountType.credit_card) == want_card]
@@ -850,6 +854,9 @@ def do_import(sid: int, db: Session = Depends(get_db)) -> StatementImportOut:
             "description": row.description,
             "gmail_message_id": imp.gmail_message_id,
         }
+        foreign = find_foreign(f"{row.raw or ''} {row.description or ''}")
+        if foreign:  # "HUGGING FACE NEW YORK 5.00 USD": what was paid in that currency
+            body.update(foreign_currency=foreign[0], foreign_amount=foreign[1])
         if row.kind == "transfer":
             body.update(
                 type=TransactionType.transfer,

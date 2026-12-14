@@ -75,6 +75,9 @@ class Transaction(Base):
     # Month reports count it in this month (its first day) instead of the date's month, e.g.
     # salary credited on 29 Nov that pays for December. Balances always use the real date.
     counts_for: Mapped[date | None] = mapped_column(Date, nullable=True)  # explicit: the `date` column shadows the type
+    # paid in another currency: e.g. USD + 500 (hundredths) for $5.00; `amount` stays the rupees charged
+    foreign_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    foreign_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 

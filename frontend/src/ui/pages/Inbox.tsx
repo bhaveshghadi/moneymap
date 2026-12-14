@@ -5,14 +5,15 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { api, ApiError, qs, replaceQuery } from '../lib/api';
 import { useApi, useShell } from '../contexts/ShellCtx';
 import { useTxn } from '../contexts/TxnCtx';
-import type { Account, GmailFound, GmailProvider, GmailRun, GmailStatus, InboxDetail, InboxItem, InboxPage as InboxPageT } from '../lib/types';
-import { fmtDate, rs, todayIso } from '../lib/format';
+import type { Account, GmailAuto, GmailFound, GmailProvider, GmailRun, GmailStatus, InboxDetail, InboxItem, InboxPage as InboxPageT } from '../lib/types';
+import { fmtDate, fmtForeign, rs, todayIso } from '../lib/format';
 import { Button } from '../primitives/Button';
 import { Money } from '../primitives/Money';
 import { Tabs } from '../primitives/Tabs';
 import { Skeleton } from '../primitives/Skeleton';
 import { EmptyState } from '../primitives/EmptyState';
 import { ErrorState } from '../primitives/ErrorState';
+import { autoWhen } from '../shared/GmailAuto';
 import { Icon } from '../primitives/Icon';
 import { Dialog, useDialogClose } from '../primitives/Dialog';
 import { DrawerHead } from '../shared/DrawerHead';
@@ -25,6 +26,8 @@ const PAGE = 50;
 // v2: statements first; alert templates are optional and never remembered as pre-selected.
 const SEL_KEY = 'moneymap.gmailTemplates.v2';
 const CUSTOM_KEY = 'moneymap.gmailCustom';
+const RECENT_KEY = 'moneymap.gmailCustomRecent'; // custom searches used before, newest first
+const RECENT_MAX = 12;
 
 /** "HDFC Bank <alerts@hdfcbank.net>" -> "HDFC Bank" (or the domain). */
 export function senderName(from: string | null): string {
@@ -33,6 +36,12 @@ export function senderName(from: string | null): string {
   if (m) return m[1].trim();
   const at = from.split('@')[1];
   return at ? at.replace(/>$/, '') : from;
+}
+
+/** An item's heading: the email's subject, or an SMS's first words. */
+function itemTitle(m: InboxItem): string {
+  if (m.source === 'sms') return (m.snippet ?? '').slice(0, 90) || '(empty SMS)';
+  return m.subject || '(no subject)';
 }
 
 function fmtWhen(iso: string | null): string {
@@ -66,6 +75,7 @@ export function InboxPage() {
   const sp = useSearchParams();
   const pathname = usePathname();
   const gmail = useApi<GmailStatus>('/gmail/status');
+  const auto = useApi<GmailAuto>('/gmail/auto');
   const [status, setStatus] = useState<Status>('new');
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
@@ -73,7 +83,8 @@ export function InboxPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [fetching, setFetching] = useState(false);
   const [box, setBox] = useState(''); // only the emails from this Gmail account
-  const page = useApi<InboxPageT>(`/inbox${qs({ status, q: query, limit, mailbox_id: box || undefined })}`);
+  const [source, setSource] = useState(''); // '' both, 'email', 'sms'
+  const page = useApi<InboxPageT>(`/inbox${qs({ status, q: query, limit, mailbox_id: box || undefined, source: source || undefined })}`);
   const manyBoxes = (gmail.data?.mailboxes.length ?? 0) > 1;
 
   // /inbox?open=<id> (from a transaction's "Source email") — opened once per URL.
@@ -105,7 +116,7 @@ export function InboxPage() {
       <div className="page-head">
         <div>
           <h1>Inbox <PageHelp id="inbox" /></h1>
-          <p>Statement emails fetched from Gmail (and alerts, if you choose them). Record transactions from them, or ignore them.</p>
+          <p>Statement emails fetched from Gmail, alerts, and bank SMS sent by your phone. Record transactions from them, or ignore them.</p>
         </div>
         <div className="actions">
           <Button variant="primary" icon="mail-search" onClick={() => setFetching(true)} disabled={!gmail.data?.connected}>
@@ -120,6 +131,21 @@ export function InboxPage() {
           <span>
             Gmail isn&apos;t connected yet. <Link href="/settings"><b>Set it up in Settings</b></Link> — it takes a few minutes and access is read-only.
           </span>
+        </div>
+      )}
+
+      {auto.data?.on && auto.data.last_error && (
+        <div className="note warn" style={{ marginBottom: 16 }}>
+          <Icon name="triangle-alert" size={15} />
+          <span>
+            The automatic Gmail check isn&apos;t working: {auto.data.last_error}{' '}
+            <Link href="/settings"><b>Open Settings</b></Link>
+          </span>
+        </div>
+      )}
+      {auto.data?.on && !auto.data.last_error && auto.data.last_check_at && (
+        <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>
+          <Icon name="refresh-cw" size={12} /> Gmail is checked automatically every {auto.data.every} minutes · last checked {autoWhen(auto.data.last_check_at)}
         </div>
       )}
 
@@ -139,6 +165,20 @@ export function InboxPage() {
 
       <div className="filters">
         <input className="inp grow" placeholder="Filter by sender, subject or text…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter emails" />
+        <select
+          className="inp"
+          style={{ width: 'auto' }}
+          value={source}
+          onChange={(e) => {
+            setSource(e.target.value);
+            setLimit(PAGE);
+          }}
+          aria-label="Source"
+        >
+          <option value="">Email and SMS</option>
+          <option value="email">Email only</option>
+          <option value="sms">SMS only</option>
+        </select>
         {manyBoxes && (
           <select
             className="inp"
@@ -211,13 +251,13 @@ function EmailRow({ m, showBox, onClick }: { m: InboxItem; showBox: boolean; onC
   return (
     <button type="button" className="txn click rowbtn" onClick={onClick}>
       <span className="ico" style={{ background: m.is_alert ? 'var(--indigo-50)' : 'var(--red-50)', color: m.is_alert ? 'var(--indigo-600)' : 'var(--red-500)' }}>
-        <Icon name={m.is_alert ? 'bell-ring' : m.attachments.length ? 'file-text' : 'mail'} size={18} />
+        <Icon name={m.source === 'sms' ? 'message-square' : m.is_alert ? 'bell-ring' : m.attachments.length ? 'file-text' : 'mail'} size={18} />
       </span>
       <div className="txn-mid">
-        <div className="mer" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.subject || '(no subject)'}</div>
+        <div className="mer" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{itemTitle(m)}</div>
         <div className="cat" style={{ flexWrap: 'nowrap', overflow: 'hidden' }}>
-          <span style={{ fontWeight: 600, color: 'var(--fg-2)', flexShrink: 0 }}>{senderName(m.from_addr)}</span>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>· {m.snippet}</span>
+          <span style={{ fontWeight: 600, color: 'var(--fg-2)', flexShrink: 0 }}>{m.source === 'sms' ? `SMS · ${m.from_addr ?? 'unknown sender'}` : senderName(m.from_addr)}</span>
+          {m.source !== 'sms' && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>· {m.snippet}</span>}
         </div>
       </div>
       <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
@@ -315,6 +355,7 @@ function EmailBody({ id }: { id: string }) {
   /** Open the transaction form, pre-filled from the alert (if recognised) or the email. */
   const record = (useSuggestion: boolean) => {
     if (!m) return;
+    const sms = m.source === 'sms';
     const s = useSuggestion ? m.suggestion : null;
     let defaults: TxnDefaults;
     if (s) {
@@ -322,22 +363,23 @@ function EmailBody({ id }: { id: string }) {
       defaults = {
         type: s.type,
         date: s.date,
-        amount: s.amount,
+        amount: s.amount ?? undefined, // a foreign payment: you add the rupees charged
+        ...(s.foreign_currency && s.foreign_amount ? { foreign_currency: s.foreign_currency, foreign_amount: s.foreign_amount } : {}),
         description: (s.merchant ?? m.subject ?? '').slice(0, 255),
         ...(s.type === 'withdrawal'
           ? { source_id: s.account_id ?? undefined, destination_name: name }
           : { source_name: name, destination_id: s.account_id ?? undefined }),
         ...(s.category_id ? { category_id: s.category_id } : {}),
         gmail_message_id: m.id,
-        gmail_subject: m.subject ?? '',
+        gmail_subject: sms ? `SMS from ${m.from_addr ?? 'your bank'}` : m.subject ?? '',
       };
     } else {
       defaults = {
         date: localDate(m.sent_at),
-        description: (m.subject || '').slice(0, 255),
-        destination_name: senderName(m.from_addr),
+        description: (sms ? '' : m.subject || '').slice(0, 255),
+        ...(sms ? {} : { destination_name: senderName(m.from_addr) }),
         gmail_message_id: m.id,
-        gmail_subject: m.subject ?? '',
+        gmail_subject: sms ? `SMS from ${m.from_addr ?? 'your bank'}` : m.subject ?? '',
       };
     }
     close();
@@ -350,25 +392,33 @@ function EmailBody({ id }: { id: string }) {
 
   const s = m.suggestion;
   const account = s?.account_id ? accounts.data?.find((a) => a.id === s.account_id) : undefined;
+  const isSms = m.source === 'sms';
 
   return (
     <>
       <DrawerHead
-        title={m.subject || '(no subject)'}
-        sub={`${senderName(m.from_addr)} · ${fmtWhen(m.sent_at)}`}
-        lead={<span className="ico" style={{ background: 'var(--red-50)', color: 'var(--red-500)' }}><Icon name="mail" size={20} /></span>}
+        title={isSms ? `SMS from ${m.from_addr ?? 'unknown sender'}` : m.subject || '(no subject)'}
+        sub={`${isSms ? 'Sent by your phone' : senderName(m.from_addr)} · ${fmtWhen(m.sent_at)}`}
+        lead={<span className="ico" style={{ background: 'var(--red-50)', color: 'var(--red-500)' }}><Icon name={isSms ? 'message-square' : 'mail'} size={20} /></span>}
       />
       <div className="drawer-body">
-        {m.status === 'ignored' && <div className="note warn" style={{ marginBottom: 14 }}><Icon name="eye-off" size={15} /> You ignored this email.</div>}
+        {m.status === 'ignored' && <div className="note warn" style={{ marginBottom: 14 }}><Icon name="eye-off" size={15} /> {m.twin_id ? `Set aside: the same payment is already in the Inbox as ${isSms ? 'an alert email' : 'an SMS'}, so it isn’t recorded twice. Restore it if it’s a different payment.` : isSms ? (s ? 'You ignored this SMS.' : 'Ignored: MoneyMap couldn’t read a transaction in this SMS.') : 'You ignored this email.'}</div>}
         {s && m.transactions.length === 0 && (
           <div className="card card-pad" style={{ marginBottom: 16, borderColor: 'var(--indigo-200)' }}>
-            <div className="sb-section" style={{ padding: '0 0 6px' }}>Transaction alert — read from this email</div>
+            <div className="sb-section" style={{ padding: '0 0 6px' }}>Transaction alert — read from this {isSms ? 'SMS' : 'email'}</div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 600 }}>
                 {s.type === 'withdrawal' ? 'Expense' : 'Income'} · {s.merchant ?? 'Unknown payee'}
               </span>
               <span className="fig" style={{ fontSize: 18 }}>
-                <Money amount={rs(s.type === 'withdrawal' ? -s.amount : s.amount)} sign pos={s.type === 'deposit'} />
+                {s.amount != null ? (
+                  <Money amount={rs(s.type === 'withdrawal' ? -s.amount : s.amount)} sign pos={s.type === 'deposit'} />
+                ) : null}
+                {s.foreign_currency && s.foreign_amount ? (
+                  <span className={s.amount != null ? 'muted' : undefined} style={s.amount != null ? { fontSize: 13, marginLeft: 6 } : undefined}>
+                    {s.type === 'withdrawal' && s.amount == null ? '−' : ''}{fmtForeign(s.foreign_currency, s.foreign_amount)}
+                  </span>
+                ) : null}
               </span>
             </div>
             <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>
@@ -378,7 +428,23 @@ function EmailBody({ id }: { id: string }) {
             <div style={{ marginTop: 12 }}>
               <Button variant="primary" size="sm" icon="check" onClick={() => record(true)}>Record this transaction</Button>
             </div>
-            <div className="hint" style={{ marginTop: 8 }}>Opens the form filled in — check it before saving.</div>
+            <div className="hint" style={{ marginTop: 8 }}>
+              Opens the form filled in — check it before saving.
+              {s.amount == null && ' Paid in another currency: add the rupees charged (card statement or bank app).'}
+            </div>
+            {m.looks_recorded.length > 0 && (
+              <div className="note warn" style={{ marginTop: 12, display: 'block' }}>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontWeight: 600 }}>
+                  <Icon name="copy-check" size={15} /> Looks already recorded
+                </div>
+                <div style={{ fontSize: 12.5, margin: '2px 0 6px' }}>
+                  Same amount within 2 days — probably from a statement or another alert. If it&apos;s the same payment, ignore this instead of recording it again.
+                </div>
+                {m.looks_recorded.map((t) => (
+                  <TxnRow key={t.id} t={t} onClick={() => { close(); setTimeout(() => openTxn(t), 260); }} />
+                ))}
+              </div>
+            )}
           </div>
         )}
         {m.transactions.length > 0 && (
@@ -391,13 +457,13 @@ function EmailBody({ id }: { id: string }) {
         )}
         <div className="doc">
           <div className="doc-bar">
-            <Icon name="mail" size={15} color="var(--red-500)" />
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Gmail{m.mailbox_email ? ` · ${m.mailbox_email}` : ''}</span>
+            <Icon name={isSms ? 'message-square' : 'mail'} size={15} color="var(--red-500)" />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{isSms ? 'SMS' : `Gmail${m.mailbox_email ? ` · ${m.mailbox_email}` : ''}`}</span>
             <span style={{ marginLeft: 'auto' }}>{m.sent_at ? new Date(m.sent_at).toLocaleString('en-IN') : ''}</span>
           </div>
           <div className="doc-meta">
             <div className="from">{m.from_addr}</div>
-            <div className="subj">{m.subject}</div>
+            {!isSms && <div className="subj">{m.subject}</div>}
           </div>
           <div className="doc-body" style={{ whiteSpace: 'pre-wrap', maxHeight: 360, overflowY: 'auto', wordBreak: 'break-word' }}>
             {m.body_text || m.snippet || '(empty)'}
@@ -579,6 +645,17 @@ function FetchBody({ status }: { status: GmailStatus }) {
   const [to, setTo] = useState(todayIso());
   const [selected, setSelected] = useState<string[]>(() => readLocal<string[]>(SEL_KEY, []));
   const [custom, setCustom] = useState<string>(() => readLocal<string>(CUSTOM_KEY, ''));
+  const [recent, setRecent] = useState<string[]>(() => readLocal<string[]>(RECENT_KEY, []));
+  const customLines = custom.split('\n').map((l) => l.trim()).filter(Boolean);
+  const toggleRecent = (q: string) =>
+    setCustom((c) => {
+      const lines = c.split('\n').map((l) => l.trim()).filter(Boolean);
+      return (lines.includes(q) ? lines.filter((l) => l !== q) : [...lines, q]).join('\n');
+    });
+  const forgetRecent = () => {
+    setRecent([]);
+    writeLocal(RECENT_KEY, []);
+  };
   const [run, setRun] = useState<GmailRun | null>(null);
   const live = status.mailboxes.filter((m) => m.connected);
   const [boxes, setBoxes] = useState<number[]>(() => live.map((m) => m.id)); // the accounts to search
@@ -611,6 +688,11 @@ function FetchBody({ status }: { status: GmailStatus }) {
       });
       setRun(r);
       setPicked(new Set(r.found.filter((f) => !f.known).map((f) => f.id))); // everything new, ticked
+      // remember the searches that worked, for next time
+      const used = customLines.map((l) => l.replace(/\s+/g, ' '));
+      const nextRecent = [...used, ...recent.filter((q) => !used.includes(q))].slice(0, RECENT_MAX);
+      setRecent(nextRecent);
+      writeLocal(RECENT_KEY, nextRecent);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -726,6 +808,21 @@ function FetchBody({ status }: { status: GmailStatus }) {
               <label htmlFor="gm-custom">Custom Gmail searches <span className="muted" style={{ fontWeight: 400 }}>(one per line, optional)</span></label>
               <textarea id="gm-custom" className="inp t-mono" style={{ fontSize: 12.5 }} value={custom} onChange={(e) => setCustom(e.target.value)} placeholder={'from:swiggy.in subject:order\nfrom:yourbank.com debited'} />
               <div className="hint">Any Gmail search — another bank&apos;s alerts, receipts, insurance… Don&apos;t add dates; the range above is applied.</div>
+              {recent.length > 0 && (
+                <div style={{ marginTop: 8 }}>
+                  <div className="muted" style={{ fontSize: 12.5, marginBottom: 6, display: 'flex', gap: 10, alignItems: 'center' }}>
+                    Searched before — tap to add or remove
+                    <button type="button" className="link-btn" style={{ fontSize: 12 }} onClick={forgetRecent}>Clear list</button>
+                  </div>
+                  <div className="chips">
+                    {recent.map((q) => (
+                      <button key={q} type="button" className={`chip t-mono ${customLines.includes(q) ? 'on' : ''}`} style={{ fontSize: 12 }} aria-pressed={customLines.includes(q)} onClick={() => toggleRecent(q)}>
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </form>
         )}

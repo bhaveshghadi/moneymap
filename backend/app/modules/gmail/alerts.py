@@ -13,7 +13,15 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from ...core.fx import find_foreign
+
 _AMOUNT = re.compile(r"(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)", re.I)
+# "Available Credit Limit … is INR 1,84,610.43", "Avl Bal Rs 12,000": balances and limits, never the payment
+_NOT_PAYMENT = re.compile(
+    r"\b(limit|bal|balance|avl|avbl|available|outstanding|total\s+due|min(?:imum)?\s+due)\b", re.I
+)
+# "your transaction … has been declined": no money moved
+_DECLINED = re.compile(r"\b(declined|failed|unsuccessful|not\s+successful|could\s+not\s+be\s+processed)\b", re.I)
 _DEBIT = re.compile(r"\b(debited|spent|withdrawn|paid|purchase|sent|deducted|used\s+for)\b", re.I)
 _CREDIT = re.compile(r"\b(credited|received|deposited|refund(?:ed)?|reversed|cashback)\b", re.I)
 _LAST4 = re.compile(
@@ -28,6 +36,8 @@ _MERCHANT = re.compile(
     r"(?=\s+(?:on|via|ref|upi|avl|avbl|at|is|for|using|with|from\s+(?:a/c|acct|account|card))\b|\s+-|[.,;]|\s*$)",
     re.I,
 )
+# "from A/c XX4321", "to your Card ending 9876": your own account, not who was paid
+_OWN_ACCOUNT = re.compile(r"^(?:your\s+)?(?:a/c|acct|account|card|ac)\b.*\d", re.I)
 _NOT_MERCHANT = re.compile(r"^(?:your|you|a/c|account|card|rs|inr|the|us|bank|customer|xx\d*|\*+\d*)$", re.I)
 
 _MONTHS = {
@@ -47,10 +57,21 @@ _RAIL = re.compile(r"^(?:neft|imps|rtgs|upi|ach|nach|ecs)\b[\s/-]*(?:(?:from|to|
 @dataclass
 class AlertSuggestion:
     type: str  # withdrawal | deposit
-    amount: int  # paise
+    amount: int | None  # paise; None for a foreign payment whose rupee amount isn't in the alert
     date: date
     merchant: str | None
     account_last4: str | None
+    foreign_currency: str | None = None  # "USD 5.00" in the alert: the currency …
+    foreign_amount: int | None = None  # … and the amount in hundredths
+
+
+def _payment_amounts(text: str):
+    """Rupee amounts in the text that aren't a balance or limit (the words just before them say so)."""
+    for m in _AMOUNT.finditer(text):
+        before = text[max(0, m.start() - 45) : m.start()]
+        before = re.split(r"[.|;]\s|\|", before)[-1]  # only this sentence
+        if not _NOT_PAYMENT.search(before):
+            yield m
 
 
 def _to_paise(raw: str) -> int | None:
@@ -89,7 +110,7 @@ def _find_date(text: str) -> date | None:
 def _clean_merchant(raw: str) -> str | None:
     name = re.sub(r"\s+", " ", raw).strip(" .,-*/")
     name = _RAIL.sub("", name).strip(" .,-*/")
-    if not name or _NOT_MERCHANT.match(name) or re.fullmatch(r"[0-9 ./-]+", name):
+    if not name or _NOT_MERCHANT.match(name) or _OWN_ACCOUNT.match(name) or re.fullmatch(r"[0-9 ./-]+", name):
         return None
     if (name.isupper() or name.islower()) and len(name) > 3:
         name = name.title()
@@ -100,12 +121,24 @@ def parse_alert(subject: str | None, body: str | None, sent_at: datetime | None)
     """A suggestion from an alert email, or None when it doesn't look like one."""
     text = " ".join(filter(None, [subject, body]))[:4000]
     text = re.sub(r"\s+", " ", text)
-    amount_m = _AMOUNT.search(text)
-    if not amount_m:
+    if _DECLINED.search(text):
         return None
-    amount = _to_paise(amount_m[1])
-    if not amount or amount <= 0:
-        return None
+    inr = next(_payment_amounts(text), None)
+    foreign = find_foreign(text)
+    # "USD 5.00 (INR 432.10)" / "INR 432.10 (USD 5.00)": both printed together
+    together = bool(inr and foreign and (0 <= inr.start() - foreign[3] <= 40 or 0 <= foreign[2] - inr.end() <= 40))
+    if foreign and inr and not together and inr.start() < foreign[2]:
+        foreign = None  # a rupee payment; the foreign figure further on is something else
+    if foreign:
+        amount = _to_paise(inr[1]) if together and inr else None  # else: you add the rupees later
+        start = min(foreign[2], inr.start()) if together and inr else foreign[2]
+    else:
+        if not inr:
+            return None
+        amount = _to_paise(inr[1])
+        if not amount or amount <= 0:
+            return None
+        start = inr.start()
     debit, credit = _DEBIT.search(text), _CREDIT.search(text)
     if not debit and not credit:
         return None
@@ -118,7 +151,7 @@ def parse_alert(subject: str | None, body: str | None, sent_at: datetime | None)
     if vpa:
         merchant = _clean_merchant(vpa[1].replace(".", " ").replace("_", " "))
     if not merchant:
-        for m in _MERCHANT.finditer(text[amount_m.start() :] if amount_m else text):
+        for m in _MERCHANT.finditer(text[start:]):
             merchant = _clean_merchant(m[1])
             if merchant:
                 break
@@ -129,4 +162,6 @@ def parse_alert(subject: str | None, body: str | None, sent_at: datetime | None)
         date=when,
         merchant=merchant,
         account_last4=last4[1] if last4 else None,
+        foreign_currency=foreign[0] if foreign else None,
+        foreign_amount=foreign[1] if foreign else None,
     )

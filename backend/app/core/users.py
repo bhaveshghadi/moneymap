@@ -41,6 +41,20 @@ class Login(UsersBase):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class SmsKey(UsersBase):
+    """A private key a phone uses to send bank SMS to one person's Inbox (POST /api/sms).
+    Only its SHA-256 is kept; the key itself is shown once when made."""
+
+    __tablename__ = "sms_key"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)  # login.id
+    name: Mapped[str] = mapped_column(String(60))
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    hint: Mapped[str] = mapped_column(String(8))  # the key's last 4 characters, to tell keys apart
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
 _engine: Engine | None = None
 _lock = threading.Lock()
 

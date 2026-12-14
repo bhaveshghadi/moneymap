@@ -40,6 +40,8 @@ def txn_out(t: Transaction) -> TransactionOut:
         tags=sorted(tag.name for tag in t.tags),
         notes=t.notes,
         counts_for=t.counts_for,
+        foreign_currency=t.foreign_currency,
+        foreign_amount=t.foreign_amount,
     )
 
 
@@ -169,6 +171,10 @@ def apply_body(db: Session, t: Transaction, body: TransactionIn, is_new: bool) -
     t.gmail_message_id = body.gmail_message_id or None
     t.notes = (body.notes or "").strip() or None
     t.counts_for = counts_for_month(body.date, body.counts_for)
+    if {"foreign_currency", "foreign_amount"} & body.model_fields_set or is_new:
+        both = body.foreign_currency and body.foreign_amount
+        t.foreign_currency = body.foreign_currency if both else None
+        t.foreign_amount = body.foreign_amount if both else None
     t.tags = tags
 
 

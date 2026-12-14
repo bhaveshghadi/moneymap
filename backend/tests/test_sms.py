@@ -1,5 +1,7 @@
 """Bank SMS sent by a phone into the Inbox (modules/sms). Made-up messages, numbers and people."""
 
+from datetime import datetime
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -145,7 +147,12 @@ def test_queue_file_from_the_phone_stores_each_sms_once_with_its_own_time(client
     r = _send_queue(client, key, queue)
     assert r.status_code == 200 and r.json() == {"ok": True, "new": 2, "ignored": 0, "duplicate": 0, "dropped": 1}
     items = client.get("/api/inbox", params={"source": "sms"}).json()["items"]
-    assert sorted(i["sent_at"][:16] for i in items) == ["2026-12-05T09:15", "2026-12-06T18:40"]
+    # stored in this server's time zone (IST in the container; CI runs in UTC)
+    local = [
+        datetime.fromisoformat(t).astimezone().strftime("%Y-%m-%dT%H:%M")
+        for t in ("2026-12-05T09:15:00+05:30", "2026-12-06T18:40:10+05:30")
+    ]
+    assert sorted(i["sent_at"][:16] for i in items) == local
     # sent again (the reply was lost on the way): nothing new
     assert _send_queue(client, key, queue).json()["duplicate"] == 2
     # an empty file is fine (the Wi-Fi automation runs even with nothing waiting)

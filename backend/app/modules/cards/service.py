@@ -127,6 +127,7 @@ def card_out(db: Session, card: CreditCard, today: date | None = None, detail: b
         name=a.name,
         bank=card.bank,
         last4=card.last4,
+        linked_cards=card.linked_cards or [],
         network=card.network,
         color=card.color,
         credit_limit=card.credit_limit,

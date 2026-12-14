@@ -1,6 +1,6 @@
 'use client';
 import type { Txn } from '../lib/types';
-import { counterparty, fmtDate, ownAccount, rs, txnTitle } from '../lib/format';
+import { counterparty, fmtDate, fmtForeign, ownAccount, rs, txnTitle } from '../lib/format';
 import { Money } from '../primitives/Money';
 import { CategoryGlyph } from '../primitives/CategoryGlyph';
 import { Icon } from '../primitives/Icon';
@@ -44,11 +44,11 @@ function RunningBalance({ t }: { t: Txn }) {
       {ok === true && <Icon name="circle-check" size={12} color="var(--mint-600)" />}
       {ok === false && <Icon name="triangle-alert" size={12} color="var(--amber-600, #d97706)" />}
       <span>
-        Bal <Money amount={rs(bal)} precise interactive={false} />
+        Bal <Money amount={rs(bal)} precise interactive={false} hideable />
       </span>
       {ok === false && t.statement_balance != null && (
         <span style={{ color: 'var(--amber-700, #b45309)' }}>
-          · bank <Money amount={rs(t.statement_balance)} precise interactive={false} />
+          · bank <Money amount={rs(t.statement_balance)} precise interactive={false} hideable />
         </span>
       )}
     </div>
@@ -84,6 +84,7 @@ export function TxnRow({
         <div className="cat">
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{txnTitle(t)}</span>
           {t.bill && <span className="badge coral">Bill · {t.bill.name}</span>}
+          {t.foreign_currency && t.foreign_amount ? <span className="badge neutral" title="Paid in another currency">{fmtForeign(t.foreign_currency, t.foreign_amount)}</span> : null}
           {t.counts_for && (
             <span className="badge brand" title={`Counts for ${reportMonthName(t.counts_for)} in the month reports`}>
               <Icon name="calendar" size={11} /> {reportMonthName(t.counts_for, true)}

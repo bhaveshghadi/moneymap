@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { qs } from '../lib/api';
 import { useApi } from '../contexts/ShellCtx';
-import { useMask } from '../contexts/MaskCtx';
+import { useHidden } from '../contexts/MaskCtx';
 import type { Analysis, AnalysisCategory, AnalysisPoint } from '../lib/types';
 import { fmtDate, rs } from '../lib/format';
 import { Money } from '../primitives/Money';
@@ -264,7 +264,7 @@ function Essential({ a, onFilter }: { a: Analysis; onFilter: (patch: FilterPatch
 // ---------------------------------------------------------------- more
 
 function Bars({ a }: { a: Analysis }) {
-  const { masked } = useMask();
+  const masked = useHidden();
   const pts = a.trend;
   const max = Math.max(1, ...pts.map((p) => p.outflow));
   const w = 560;

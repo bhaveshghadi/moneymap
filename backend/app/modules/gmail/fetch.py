@@ -82,10 +82,19 @@ def gmail_date(d: date) -> str:
     return d.strftime("%Y/%m/%d")
 
 
-def build_queries(template_ids: list[str], custom: list[str], date_from: date, date_to: date) -> list[dict]:
+def build_queries(
+    template_ids: list[str],
+    custom: list[str],
+    date_from: date | None = None,
+    date_to: date | None = None,
+    window: list[str] | None = None,
+) -> list[dict]:
     """One Gmail query per chosen template / custom line, scoped to the window.
-    Gmail's before: is exclusive, so it gets the day after date_to."""
-    window = [f"after:{gmail_date(date_from)}", f"before:{gmail_date(date_to + timedelta(days=1))}"]
+    Gmail's before: is exclusive, so it gets the day after date_to. `window` replaces the dates
+    (the automatic check uses after:<unix seconds>)."""
+    if window is None:
+        assert date_from is not None and date_to is not None
+        window = [f"after:{gmail_date(date_from)}", f"before:{gmail_date(date_to + timedelta(days=1))}"]
     by_id = {t["id"]: t for t in templates()}
     names = provider_names()
     out, seen = [], set()
@@ -161,9 +170,11 @@ def _last4_owners(db: Session) -> dict[str, str]:
         digits = re.sub(r"\D", "", a.account_number or "")
         if len(digits) >= 4:
             out.setdefault(digits[-4:], a.name)
-    for c in db.scalars(select(CreditCard).where(CreditCard.last4.is_not(None))):
+    for c in db.scalars(select(CreditCard)):
         acct = db.get(Account, c.account_id)
-        out.setdefault(c.last4, acct.name if acct else f"Card {c.last4}")
+        for x in [c.last4, *c.linked]:
+            if x:
+                out.setdefault(x, acct.name if acct else f"Card {x}")
     return out
 
 

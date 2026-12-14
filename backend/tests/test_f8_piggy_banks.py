@@ -90,3 +90,22 @@ def test_account_with_piggy_bank_cant_be_deleted(client):
     assert r.status_code == 409 and "piggy bank" in r.json()["detail"]
     client.delete(f"/api/piggy-banks/{p['id']}")
     assert client.delete(f"/api/accounts/{a['id']}").status_code == 204
+
+
+def test_this_months_share(client, bank):
+    # ₹4,000 by four months from now: ₹1,000 this month
+    p = _piggy(client, bank, "Trip", 400_000, target_date=add_months(TODAY, 4).isoformat())
+    assert (p["month_due"], p["month_set_aside"]) == (100_000, 0)
+    # saved before this month counts towards the share
+    last_month = add_months(TODAY, -1).isoformat()
+    client.post(f"/api/piggy-banks/{p['id']}/events", json={"amount": 100_000, "date": last_month})
+    out = client.get("/api/piggy-banks").json()[0]
+    assert (out["month_due"], out["month_set_aside"]) == (75_000, 0)
+    # setting money aside this month doesn't move the share
+    out = client.post(f"/api/piggy-banks/{p['id']}/events", json={"amount": 50_000}).json()
+    assert (out["month_due"], out["month_set_aside"], out["monthly_needed"]) == (75_000, 50_000, 62_500)
+    # no date or inactive: nothing due
+    q = _piggy(client, bank, "Phone", 400_000)
+    assert q["month_due"] is None
+    r = client.patch(f"/api/piggy-banks/{p['id']}", json={"active": False}).json()
+    assert r["month_due"] is None

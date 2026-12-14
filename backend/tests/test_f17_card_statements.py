@@ -369,3 +369,13 @@ def test_reading_again_keeps_rows_an_older_parser_read_differently(client):
     assert d2["status"] == "draft"
     assert sorted(r["amount"] for r in d2["rows"]) == [-320_000, -45_000]  # Amazon kept once, Swiggy back
     assert [r["status"] for r in d2["rows"] if r["amount"] == -320_000] == ["imported"]
+
+
+def test_card_statement_for_a_linked_card_matches_the_main_card(client):
+    from app.db import SessionLocal
+    from app.modules.statements.router import _match_account
+
+    card = _card(client, last4="1111", linked_cards=[{"last4": "2222", "name": "Coral", "network": "rupay"}])
+    with SessionLocal() as db:
+        assert _match_account(db, "2222", "card_statement").id == card["id"]
+        assert _match_account(db, "3333", "card_statement") is None

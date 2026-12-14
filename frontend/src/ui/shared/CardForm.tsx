@@ -134,6 +134,7 @@ function CardFormBody({ card }: { card?: CardDetail }) {
     name: card?.name ?? '',
     bank: card?.bank ?? '',
     last4: card?.last4 ?? '',
+    linked: (card?.linked_cards ?? []).map((c) => ({ last4: c.last4, name: c.name ?? '', network: c.network ?? '' })),
     network: card?.network ?? '',
     limit: card?.credit_limit ? paiseToInput(card.credit_limit) : '',
     // one billing cycle as printed on a statement: the latest issued one, else the current one
@@ -166,6 +167,8 @@ function CardFormBody({ card }: { card?: CardDetail }) {
     setError(null);
     if (rule.error) return setError(rule.error);
     if (f.last4 && !/^\d{4}$/.test(f.last4)) return setError('Last 4 digits must be 4 numbers.');
+    const linked = f.linked.filter((c) => c.last4 || c.name || c.network);
+    if (linked.some((c) => !/^\d{4}$/.test(c.last4))) return setError('Each linked card needs its last 4 digits.');
     const limit = f.limit ? toPaise(f.limit) : 0;
     if (limit === null || limit < 0) return setError('Enter the credit limit in ₹, e.g. 200000');
     const owed = f.owed ? toPaise(f.owed) : 0;
@@ -174,6 +177,7 @@ function CardFormBody({ card }: { card?: CardDetail }) {
       name: f.name,
       bank: f.bank || null,
       last4: f.last4 || null,
+      linked_cards: linked.map((c) => ({ last4: c.last4, name: c.name || null, network: c.network || null })),
       network: f.network || null,
       credit_limit: limit,
       statement_day: rule.statementDay,
@@ -242,6 +246,33 @@ function CardFormBody({ card }: { card?: CardDetail }) {
             <label htmlFor="cc-last4">Last 4 digits</label>
             <input id="cc-last4" className="inp" inputMode="numeric" maxLength={4} value={f.last4} onChange={(e) => set('last4', e.target.value.replace(/\D/g, ''))} placeholder="1234" />
           </div>
+        </div>
+        <div className="field">
+          <label>
+            Linked / add-on cards <span className="muted" style={{ fontWeight: 400 }}>(optional)</span>
+          </label>
+          {f.linked.map((c, i) => {
+            const edit = (patch: Partial<typeof c>) => set('linked', f.linked.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+            return (
+              <div key={i} style={{ display: 'grid', gridTemplateColumns: '76px minmax(0, 1fr) minmax(0, 1fr) auto', gap: 8, marginBottom: 8 }}>
+                <input className="inp" aria-label={`Linked card ${i + 1}: last 4 digits`} inputMode="numeric" maxLength={4} value={c.last4} onChange={(e) => edit({ last4: e.target.value.replace(/\D/g, '') })} placeholder="5678" />
+                <input className="inp" aria-label={`Linked card ${i + 1}: name`} maxLength={60} value={c.name} onChange={(e) => edit({ name: e.target.value })} placeholder="Name, e.g. Coral" />
+                <select className="inp" aria-label={`Linked card ${i + 1}: network`} value={c.network} onChange={(e) => edit({ network: e.target.value })}>
+                  <option value="">Network</option>
+                  {NETWORKS.map((n) => (
+                    <option key={n.value} value={n.value}>{n.label}</option>
+                  ))}
+                </select>
+                <Button variant="ghost" size="sm" icon="x" aria-label={`Remove linked card ${i + 1}`} onClick={() => set('linked', f.linked.filter((_, j) => j !== i))} />
+              </div>
+            );
+          })}
+          <div>
+            <Button variant="secondary" size="sm" icon="plus" onClick={() => set('linked', [...f.linked, { last4: '', name: '', network: '' }])} disabled={f.linked.length >= 10}>
+              Add linked card
+            </Button>
+          </div>
+          <div className="hint">Other cards billed on this card, like a RuPay card for UPI or a family add-on card. Their alerts and statements go to this card.</div>
         </div>
         <div className="row2">
           <div className="field">

@@ -142,9 +142,9 @@ export function Topbar() {
         </button>
         <button
           className={`icon-btn ${masked ? 'on' : ''}`}
-          title={masked ? 'Reveal all amounts' : 'Hide all amounts'}
+          title={masked ? 'Show balances and Overview amounts' : 'Hide balances and Overview amounts'}
           aria-pressed={masked}
-          aria-label={masked ? 'Reveal all amounts' : 'Hide all amounts'}
+          aria-label={masked ? 'Show balances and Overview amounts' : 'Hide balances and Overview amounts'}
           onClick={() => setMasked((m) => !m)}
         >
           <Icon name={masked ? 'eye-off' : 'eye'} size={18} />

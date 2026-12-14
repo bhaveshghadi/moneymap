@@ -1,7 +1,8 @@
 from datetime import date as Date
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ...core.schemas import ORM
 from ..transactions.schemas import TransactionOut
@@ -106,6 +107,8 @@ class InboxItem(ORM):
     provider_id: str | None
     doc_type: str | None
     status: str
+    source: str = "email"  # email | sms
+    twin_id: str | None = None  # same payment as this Inbox item (SMS vs email); set aside as ignored
     attachments: list[AttachmentOut]
     transaction_count: int = 0
     is_alert: bool = False  # recognised as a transaction alert (a suggestion is ready)
@@ -115,11 +118,13 @@ class AlertSuggestionOut(BaseModel):
     """Pre-fill for the transaction form, read from a transaction alert email."""
 
     type: str  # withdrawal | deposit
-    amount: int
+    amount: int | None  # paise; None for a foreign payment whose rupee amount isn't in the alert
     date: Date
     merchant: str | None
     account_last4: str | None
     account_id: int | None  # your bank/cash account whose number ends with account_last4
+    foreign_currency: str | None = None  # "USD 5.00" in the alert
+    foreign_amount: int | None = None  # in hundredths
     category_id: int | None = None  # from your rules
     payee: str | None = None  # the merchant, renamed by a rule
     rule: str | None = None  # the rule(s) that matched
@@ -130,6 +135,8 @@ class InboxDetail(InboxItem):
     matched_query: str | None
     transactions: list[TransactionOut] = []
     suggestion: AlertSuggestionOut | None = None
+    # not linked to this item, but the same amount and direction within 2 days (e.g. from a statement)
+    looks_recorded: list[TransactionOut] = []
 
 
 class InboxPage(BaseModel):
@@ -140,3 +147,32 @@ class InboxPage(BaseModel):
 
 class InboxStatusIn(BaseModel):
     status: str = Field(pattern="^(new|ignored)$")
+
+
+class GmailAutoIn(BaseModel):
+    on: bool = False
+    every: Literal[5, 15, 30] = 5  # minutes
+    alerts: bool = True
+    statements: bool = False
+    providers: list[str] = []  # bank / card ids, used when all_providers is off
+    all_providers: bool | None = None  # every bank and card; left out = providers empty
+    custom: list[str] = Field(default=[], max_length=20)  # your own Gmail searches, without dates
+
+    @field_validator("custom")
+    @classmethod
+    def _custom(cls, v: list[str]) -> list[str]:
+        out: list[str] = []
+        for line in v:
+            line = " ".join(line.split())
+            if not line or line in out:
+                continue
+            out.append(line[:300])
+        return out
+
+
+class GmailAutoOut(GmailAutoIn):
+    connected: bool  # at least one Gmail account connected
+    last_check_at: datetime | None = None
+    last_new: int = 0
+    last_error: str | None = None
+    next_check_at: datetime | None = None

@@ -9,6 +9,7 @@ import { ResetCard } from '../shared/ResetCard';
 import { GmailCard } from '../shared/GmailCard';
 import { UsersCard } from '../shared/UsersCard';
 import { BackupCard } from '../shared/BackupCard';
+import { SmsCard } from '../shared/SmsCard';
 import { useTheme, type ThemeChoice } from '../lib/theme';
 import { PageHelp } from '../shared/PageHelp';
 
@@ -63,6 +64,10 @@ export function SettingsPage() {
 
       <div style={{ marginBottom: 18 }}>
         <GmailCard />
+      </div>
+
+      <div style={{ marginBottom: 18 }}>
+        <SmsCard />
       </div>
 
       <div className="grid-2e">

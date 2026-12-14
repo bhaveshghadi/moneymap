@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import type { Txn } from '../lib/types';
-import { ACCOUNT_TYPE_LABEL, fmtDate, txnTitle } from '../lib/format';
+import { ACCOUNT_TYPE_LABEL, fmtDate, fmtForeign, txnTitle } from '../lib/format';
 import { Dialog } from '../primitives/Dialog';
 import { Button } from '../primitives/Button';
 import { Icon } from '../primitives/Icon';
@@ -19,6 +19,7 @@ function payee(t: Txn): string | null {
 
 /** Read-only transaction detail. */
 export function TxnDrawer({ txn: t, onClose, onEdit }: { txn: Txn; onClose: () => void; onEdit: () => void }) {
+  const sms = !!t.gmail?.id.startsWith('sms-'); // recorded from a bank SMS your phone sent
   return (
     <Dialog onClose={onClose} label={`Transaction: ${txnTitle(t)}`}>
       <DrawerHead title={txnTitle(t)} sub={`${TYPE_LABEL[t.type]} · ${fmtDate(t.date)}`} lead={<TxnGlyph t={t} size={42} />} />
@@ -112,6 +113,17 @@ export function TxnDrawer({ txn: t, onClose, onEdit }: { txn: Txn; onClose: () =
             <span className="k">Date</span>
             <span className="v">{fmtDate(t.date)}</span>
           </div>
+          {t.foreign_currency && t.foreign_amount ? (
+            <div className="kv">
+              <span className="k">Paid in</span>
+              <span className="v">
+                {fmtForeign(t.foreign_currency, t.foreign_amount)}
+                <div className="muted" style={{ fontWeight: 400, fontSize: 12 }}>
+                  1 {t.foreign_currency} = ₹{(t.amount / t.foreign_amount).toFixed(2)}
+                </div>
+              </span>
+            </div>
+          ) : null}
           {t.counts_for && (
             <div className="kv">
               <span className="k">Counts for</span>
@@ -124,18 +136,18 @@ export function TxnDrawer({ txn: t, onClose, onEdit }: { txn: Txn; onClose: () =
         </div>
         {t.gmail && (
           <div style={{ marginTop: 18 }}>
-            <div className="sb-section" style={{ padding: '0 0 8px' }}>Source email</div>
+            <div className="sb-section" style={{ padding: '0 0 8px' }}>{sms ? 'Source SMS' : 'Source email'}</div>
             <div className="doc">
               <div className="doc-bar">
-                <Icon name="mail" size={15} color="var(--red-500)" />
-                <span>Gmail</span>
+                <Icon name={sms ? 'message-square' : 'mail'} size={15} color="var(--red-500)" />
+                <span>{sms ? 'SMS' : 'Gmail'}</span>
                 <Link href={`/inbox?open=${encodeURIComponent(t.gmail.id)}`} className="prov" style={{ marginLeft: 'auto' }} onClick={onClose}>
                   Open in Inbox <Icon name="arrow-right" size={12} />
                 </Link>
               </div>
               <div className="doc-meta">
                 <div className="from">{t.gmail.from_addr}</div>
-                <div className="subj">{t.gmail.subject}</div>
+                {!sms && <div className="subj">{t.gmail.subject}</div>}
               </div>
             </div>
           </div>

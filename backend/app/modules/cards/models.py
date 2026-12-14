@@ -3,7 +3,7 @@ rules over time (a new rule applies from the next cycle, so past cycles keep the
 
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ...db import Base
@@ -19,6 +19,14 @@ class CreditCard(Base):
     )
     bank: Mapped[str | None] = mapped_column(String(80))
     last4: Mapped[str | None] = mapped_column(String(4))
+    # other cards billed on this card (add-on / linked cards): [{last4, name, network}]
+    linked_cards: Mapped[list | None] = mapped_column(JSON)
+
+    @property
+    def linked(self) -> list[str]:
+        """The linked cards' last 4 digits."""
+        return [c["last4"] for c in self.linked_cards or [] if c.get("last4")]
+
     network: Mapped[str | None] = mapped_column(String(24))  # visa, mastercard, rupay, amex, diners
     credit_limit: Mapped[int] = mapped_column(Integer, default=0)  # paise; 0 = not set
     min_due_pct: Mapped[int] = mapped_column(Integer, default=5)  # % of the statement total
@@ -83,3 +91,13 @@ class CardEmi(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     account: Mapped[Account] = relationship(lazy="joined")
+
+
+def card_numbers(db) -> dict[int, set[str]]:
+    """card account id -> every last-4 its alerts and statements may carry (the card's own and linked cards')."""
+    from sqlalchemy import select
+
+    out: dict[int, set[str]] = {}
+    for c in db.scalars(select(CreditCard)):
+        out[c.account_id] = {x for x in [c.last4, *c.linked] if x}
+    return out

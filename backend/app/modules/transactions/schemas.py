@@ -29,6 +29,14 @@ class TransactionIn(BaseModel):
     tags: list[str] = []
     notes: str | None = None
     counts_for: Date | None = None  # month reports count it in this month (any day of it); None = its own month
+    # Paid in another currency (extra information; `amount` stays the rupees). Left out of an edit: kept.
+    foreign_currency: str | None = Field(default=None, pattern=r"^[A-Za-z]{3}$")
+    foreign_amount: int | None = Field(default=None, gt=0, le=10**13)  # hundredths, e.g. 500 = 5.00
+
+    @field_validator("foreign_currency")
+    @classmethod
+    def _cur(cls, v: str | None) -> str | None:
+        return v.upper() if v else None
 
     @field_validator("description")
     @classmethod
@@ -65,6 +73,8 @@ class TransactionOut(ORM):
     tags: list[str]
     notes: str | None
     counts_for: Date | None = None  # first day of the month reports count it in, when not its own
+    foreign_currency: str | None = None  # paid in another currency …
+    foreign_amount: int | None = None  # … this much (hundredths)
     # Only when the list is for one bank / cash / card account:
     balance_after: int | None = None  # the account's balance after this transaction
     statement_balance: int | None = None  # what the bank's statement printed, when imported from one

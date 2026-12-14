@@ -335,8 +335,39 @@ def test_alert_email_suggestion_matches_account(client, connected, fake):
     fetched(client)
     s = client.get("/api/inbox/m4").json()["suggestion"]
     assert s == {"type": "withdrawal", "amount": 45_000, "date": "2026-11-12", "merchant": "Swiggy",
-                 "account_last4": "1234", "account_id": hdfc["id"], "category_id": None, "payee": None, "rule": None}
+                 "account_last4": "1234", "account_id": hdfc["id"], "category_id": None, "payee": None, "rule": None,
+                 "foreign_currency": None, "foreign_amount": None}
     assert client.get("/api/inbox/m1").json()["suggestion"] is None  # statement email: for statement import
+
+
+def test_alert_email_for_a_credit_card_picks_the_card(client, connected, fake):
+    body = {"name": "HDFC Millennia", "last4": "1234", "statement_day": 12, "due_mode": "days_after", "due_value": 20}
+    card = client.post("/api/cards", json=body)
+    assert card.status_code == 201, card.text
+    fetched(client)
+    assert client.get("/api/inbox/m4").json()["suggestion"]["account_id"] == card.json()["id"]
+    # a bank account ending the same way too: unclear, so none is picked
+    client.post("/api/accounts", json={"name": "HDFC Savings", "type": "asset", "account_number": "50100 1234"})
+    assert client.get("/api/inbox/m4").json()["suggestion"]["account_id"] is None
+
+
+def test_alert_for_a_linked_card_picks_the_main_card(client, connected, fake):
+    body = {"name": "HDFC Millennia", "last4": "9999", "statement_day": 12, "due_mode": "days_after", "due_value": 20}
+    assert client.post("/api/cards", json={**body, "linked_cards": [{"last4": "12"}]}).status_code == 422
+    assert client.post("/api/cards", json={**body, "linked_cards": [{"last4": "5678", "network": "x"}]}).status_code == 422
+    coral = {"last4": "5678", "name": "Coral", "network": "rupay"}
+    links = [{**coral, "name": " Coral "}, {"last4": "5678", "name": "again"}, {"last4": "9999"}]
+    card = client.post("/api/cards", json={**body, "linked_cards": links}).json()
+    assert card["linked_cards"] == [coral]  # cleaned: no repeats, not the card's own number
+    fetched(client)
+    assert client.get("/api/inbox/m4").json()["suggestion"]["account_id"] is None  # alert is for card 1234
+    amex = {"last4": "1234", "name": None, "network": "amex"}
+    card = client.patch(f"/api/cards/{card['id']}", json={"linked_cards": [coral, {"last4": "1234", "network": "amex"}]}).json()
+    assert card["linked_cards"] == [coral, amex]
+    assert client.get("/api/inbox/m4").json()["suggestion"]["account_id"] == card["id"]
+    # leaving linked_cards out of an edit keeps them; an empty list clears them
+    assert client.patch(f"/api/cards/{card['id']}", json={"name": "Millennia"}).json()["linked_cards"] == [coral, amex]
+    assert client.patch(f"/api/cards/{card['id']}", json={"linked_cards": []}).json()["linked_cards"] == []
 
 
 def test_create_transaction_from_email(client, connected, fake, bank):

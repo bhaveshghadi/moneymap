@@ -228,7 +228,7 @@ export function CardDetailPage({ id }: { id: number }) {
             </div>
             <h1 style={{ margin: 0 }}>{data.name} <PageHelp id="card" /></h1>
             <p style={{ margin: 0 }}>
-              {[data.bank, networkLabel(data.network), data.last4 ? `•••• ${data.last4}` : null].filter(Boolean).join(' · ')}
+              {[data.bank, networkLabel(data.network), data.last4 ? `•••• ${data.last4}` : null, data.linked_cards.length ? `linked ${data.linked_cards.map((c) => [`•••• ${c.last4}`, c.name, c.network ? `(${networkLabel(c.network)})` : null].filter(Boolean).join(' ')).join(', ')}` : null].filter(Boolean).join(' · ')}
               {data.bank || data.network || data.last4 ? ' · ' : ''}
               {cycleText(data)}
             </p>

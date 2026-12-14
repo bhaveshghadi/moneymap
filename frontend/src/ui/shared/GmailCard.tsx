@@ -8,6 +8,7 @@ import type { GmailConnectOut, GmailStatus } from '../lib/types';
 import { Button } from '../primitives/Button';
 import { Icon } from '../primitives/Icon';
 import { ErrorState } from '../primitives/ErrorState';
+import { GmailAutoSection } from './GmailAuto';
 
 /** Settings card: connect your own Gmail (read-only) with the server's Google app, which is set in
  * the server's .env (MONEYMAP_GOOGLE_CLIENT_JSON) — never in the app. */
@@ -185,6 +186,7 @@ export function GmailCard() {
               )}
             </div>
             <p className="muted" style={{ fontSize: 12.5, marginBottom: 0 }}>Disconnecting also revokes MoneyMap&apos;s access to that account at Google. Emails already fetched stay in the Inbox.</p>
+            {st.connected && <GmailAutoSection />}
           </>
         )}
       </div>

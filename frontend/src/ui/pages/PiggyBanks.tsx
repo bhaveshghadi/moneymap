@@ -27,6 +27,13 @@ export function PiggyBanksPage() {
   const active = goals.filter((p) => p.active);
   const saved = active.reduce((s, p) => s + p.saved, 0);
   const target = active.reduce((s, p) => s + p.target_amount, 0);
+  // This month: each active goal's share (from what was saved when the month began) and what's gone in so far.
+  const dueGoals = active.filter((p) => p.month_due);
+  const monthDue = dueGoals.reduce((s, p) => s + (p.month_due ?? 0), 0);
+  const monthIn = dueGoals.reduce((s, p) => s + Math.max(0, Math.min(p.month_set_aside, p.month_due ?? 0)), 0);
+  const monthLeft = monthDue - monthIn;
+  const noDate = active.filter((p) => !p.target_date && p.saved < p.target_amount).length;
+  const monthName = new Date().toLocaleDateString('en-IN', { month: 'long' });
 
   return (
     <div className="content-wrap fade-in">
@@ -60,7 +67,19 @@ export function PiggyBanksPage() {
         </div>
       ) : (
         <>
-          <div className="grid-3 stat-grid">
+          <div className="grid-4 stat-grid">
+            <StatCard
+              lbl={`To set aside in ${monthName}`}
+              icon="calendar"
+              val={<Money amount={rs(monthLeft)} compact />}
+              sub={
+                monthDue === 0
+                  ? (noDate ? `No target dates set (${noDate} goal${noDate === 1 ? '' : 's'})` : 'Nothing due this month')
+                  : monthLeft === 0
+                    ? <>All <Money amount={rs(monthDue)} interactive={false} /> done for {monthName}</>
+                    : <>of <Money amount={rs(monthDue)} interactive={false} /> across {dueGoals.length} goal{dueGoals.length === 1 ? '' : 's'}{noDate ? ` · ${noDate} without a date` : ''}</>
+              }
+            />
             <StatCard lbl="Saved" icon="piggy-bank" val={<Money amount={rs(saved)} compact pos />} sub={`${active.length} active goal${active.length === 1 ? '' : 's'}`} />
             <StatCard lbl="Targets" icon="target" val={<Money amount={rs(target)} compact />} />
             <StatCard lbl="Still to save" icon="hourglass" val={<Money amount={rs(Math.max(0, target - saved))} compact />} sub={target ? `${Math.round((saved / target) * 100)}% of the way` : undefined} />
@@ -101,7 +120,15 @@ function PiggyCard({ p, onEdit, onMove }: { p: Piggy; onEdit: () => void; onMove
       <div className="muted" style={{ fontSize: 12.5, minHeight: 18 }}>
         {p.target_date ? (
           done ? `Target date ${fmtDate(p.target_date)}` : (
-            <>By {fmtDate(p.target_date)}{p.monthly_needed ? <> · <Money amount={rs(p.monthly_needed)} interactive={false} />/month</> : null}</>
+            <>
+              By {fmtDate(p.target_date)}{p.monthly_needed ? <> · <Money amount={rs(p.monthly_needed)} interactive={false} />/month</> : null}
+              {p.active && p.month_due ? (
+                <div>
+                  This month: <Money amount={rs(Math.max(0, Math.min(p.month_set_aside, p.month_due)))} interactive={false} /> of <Money amount={rs(p.month_due)} interactive={false} />
+                  {p.month_set_aside >= p.month_due ? ' ✓' : null}
+                </div>
+              ) : null}
+            </>
           )
         ) : 'No target date'}
       </div>

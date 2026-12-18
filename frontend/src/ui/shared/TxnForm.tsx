@@ -1,7 +1,7 @@
 'use client';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { Account, Bill, BudgetMonth, Category, Tag, Txn, TxnType } from '../lib/types';
-import { api } from '../lib/api';
+import { api, qs } from '../lib/api';
 import { CURRENCIES, paiseToInput, toPaise, todayIso } from '../lib/format';
 import { useApi, useShell } from '../contexts/ShellCtx';
 import { Dialog, useDialogClose } from '../primitives/Dialog';
@@ -59,6 +59,8 @@ function initial(txn?: Txn, d: TxnDefaults = {}) {
       shift: txn.counts_for ? monthsBetween(txn.date, txn.counts_for) : 0,
       fxCur: txn.foreign_currency ?? '',
       fxAmt: txn.foreign_amount ? paiseToInput(txn.foreign_amount) : '',
+      autoCat: '', // the category filled in from a suggestion (not by you)
+      catTouched: false,
     };
   }
   return {
@@ -81,6 +83,8 @@ function initial(txn?: Txn, d: TxnDefaults = {}) {
     shift: 0, // months from the date's month to the one the reports count it in
     fxCur: d.foreign_currency ?? '',
     fxAmt: d.foreign_amount ? paiseToInput(d.foreign_amount) : '',
+    autoCat: '',
+    catTouched: false,
   };
 }
 
@@ -135,6 +139,36 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
   const payeeShown = categories.data && standIn.has(payeeName.trim().toLowerCase()) ? '' : payeeName;
 
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
+
+  // Category suggestions for what you typed: your rules, your past transactions, common merchants.
+  const [sugs, setSugs] = useState<CatSuggestion[]>([]);
+  const sugText = `${f.description} ${payeeShown}`.trim().slice(0, 500);
+  const sugAccount = f.type === 'withdrawal' ? f.sourceId : f.type === 'deposit' ? f.destId : '';
+  const canSuggest = f.type !== 'transfer' && sugText.length >= 3;
+  useEffect(() => {
+    if (!canSuggest) return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      api<CatSuggestion[]>(`/categories/suggest${qs({ text: sugText, type: f.type, account_id: sugAccount || null })}`)
+        .then((list) => {
+          if (stale) return;
+          setSugs(list);
+          if (txn) return; // editing: only offered, never filled in
+          const next = list[0] ? String(list[0].category_id) : '';
+          // fill an empty category, or replace one filled in from an earlier suggestion; never one you picked
+          setF((p) => (!p.catTouched && (p.categoryId === '' || p.categoryId === p.autoCat) ? { ...p, categoryId: next, autoCat: next } : p));
+        })
+        .catch(() => {
+          if (!stale) setSugs([]);
+        });
+    }, 350);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [canSuggest, sugText, f.type, sugAccount, txn]);
+  const shownSugs = canSuggest ? sugs : [];
+  const pickCategory = (v: string) => setF((p) => ({ ...p, categoryId: v, catTouched: true }));
   const [showFx, setShowFx] = useState(false);
   const fxRate = (() => {
     const inr = toPaise(f.amount);
@@ -357,10 +391,25 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
                 </span>
               )}
             </label>
-            <select id="tx-cat" className="inp" value={f.categoryId} onChange={(e) => set('categoryId', e.target.value)}>
+            <select id="tx-cat" className="inp" value={f.categoryId} onChange={(e) => pickCategory(e.target.value)}>
               <option value="">Uncategorised</option>
               <CategoryOptions categories={categories.data ?? []} kind={kindFor(f.type)} keep={f.categoryId} markEssential />
             </select>
+            {shownSugs.length > 0 && (
+              <div className="cat-sugs" aria-label="Suggested categories">
+                <span className="cat-sugs-label">Suggested</span>
+                {shownSugs.map((s) => {
+                  const on = f.categoryId === String(s.category_id);
+                  return (
+                    <button key={s.category_id} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} title={s.reason} onClick={() => pickCategory(String(s.category_id))}>
+                      {s.name}
+                      <span className="why">{s.reason}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {f.autoCat !== '' && f.categoryId === f.autoCat && !f.catTouched && <div className="hint">Filled in from the first suggestion — change it if it&apos;s wrong.</div>}
             {selectedCat?.kind === 'expense' && f.type === 'withdrawal' && (
               <div className="hint">
                 {selectedCat.essential
@@ -433,6 +482,8 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
     </form>
   );
 }
+
+type CatSuggestion = { category_id: number; name: string; reason: string; source: 'rule' | 'history' | 'common' };
 
 /** Saved: offer the same category for the others from this payee (no rule is made). */
 type Similar = { payee: string; ids: number[]; categoryId: number; category: string };

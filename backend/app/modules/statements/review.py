@@ -171,16 +171,20 @@ def suggest_from_history(db: Session, row: StatementRow) -> tuple[int | None, in
 
 
 def find_duplicate(db: Session, row: StatementRow, account_id: int, claimed: set[int]) -> int | None:
-    """An existing transaction on this account with the same amount within ±2 days."""
-    q = select(Transaction.id).where(
+    """An existing transaction on this account with the same amount within ±2 days — not one paid to
+    someone else (when both name who was paid, the names share a word)."""
+    from ..transactions.names import names_differ, payee_text, stand_ins
+
+    fillers = stand_ins(db)
+    q = select(Transaction).where(
         or_(Transaction.source_id == account_id, Transaction.destination_id == account_id),
         Transaction.amount == abs(row.amount),
         Transaction.date >= row.date - timedelta(days=2),
         Transaction.date <= row.date + timedelta(days=2),
     )
-    for tid in db.scalars(q.order_by(Transaction.date)):
-        if tid not in claimed:
-            return tid
+    for t in db.scalars(q.order_by(Transaction.date)).unique():
+        if t.id not in claimed and not names_differ(f"{row.payee} {row.description}", payee_text(t, fillers)):
+            return t.id
     # money into / out of an investment (a SIP recorded from a CAS is dated on the fund's
     # side, a few days after the bank debit): same amount within ±6 days
     inv = select(Account.id).where(Account.type == AccountType.investment.value)
@@ -345,6 +349,18 @@ def _suggest(
     if not why:
         cat, bud, why = suggest_from_history(db, row)
         kind = "history" if why else None
+    if not why and row.kind in ("expense", "income"):  # similar words in your past transactions, or a common merchant
+        from ..categories.suggest import suggest
+
+        best = suggest(
+            db,
+            f"{row.payee} {row.description}",
+            "withdrawal" if row.kind == "expense" else "deposit",
+            rules=False,
+            limit=1,
+        )
+        if best:
+            cat, why, kind = best[0].category_id, best[0].reason, "history"
     if card and row.kind == "expense" and FEE_RE.search(row.raw):
         cat, bud, why, kind = _category_id(db, FEE_CATEGORY), None, "Card fee or interest", "card"
     elif card and row.kind == "income" and not cat:

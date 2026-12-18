@@ -61,3 +61,10 @@ class TagOut(ORM):
     id: int
     name: str
     transaction_count: int = 0
+
+
+class CategorySuggestion(BaseModel):
+    category_id: int
+    name: str
+    reason: str
+    source: str  # rule | history | common

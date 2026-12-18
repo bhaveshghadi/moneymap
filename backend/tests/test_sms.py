@@ -165,3 +165,138 @@ def test_queue_file_parsing():
 
     got = parse_queue("Rs 5 debited\r\n@@ not-a-date\nline one\nline two\n@@\n\n@@ 2026-12-01T10:00:00\n  \n")
     assert [(w, t) for w, t in got] == [(None, "Rs 5 debited"), (None, "line one\nline two")]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "ICICI Bank Acct XX321 debited for Rs 250.00 on 13-Dec-26; SWIGGY credited. UPI:534212345678. "
+            "Call 18001234 for dispute. SMS BLOCK 321 to 9200000000.",
+            ("withdrawal", 25_000, "2026-12-13", "Swiggy", "321"),
+        ),
+        (
+            "INR 410.00 debited A/c no. XX4321 13-12-26 10:00:00 UPI/P2M/123456789/ZOMATO LTD Not you? SMS BLOCKUPI",
+            ("withdrawal", 41_000, "2026-12-13", "Zomato Ltd", "4321"),
+        ),
+        (
+            "INR 1,299.00 spent using ICICI Bank Card XX3003 on 13-Dec-26 on AMAZON PAY IN. Avl Limit: INR 50,000.00.",
+            ("withdrawal", 129_900, "2026-12-13", "Amazon Pay In", "3003"),
+        ),
+        (
+            "Dear UPI user A/C X4321 debited by 250.0 on date 13Dec26 trf to SWIGGY Refno 123456789. -SBI",
+            ("withdrawal", 25_000, "2026-12-14", "Swiggy", "4321"),
+        ),
+    ],
+)
+def test_sms_wordings(text, expected):
+    from app.modules.gmail.alerts import parse_alert
+
+    s = parse_alert(None, text, datetime(2026, 12, 14, 9))
+    assert (s.type, s.amount, s.date.isoformat(), s.merchant, s.account_last4) == expected
+
+
+def test_sms_with_only_three_digits_finds_the_account(client, bank):
+    from app.db import SessionLocal
+    from app.modules.gmail.inbox_router import account_for_last4
+
+    acct = client.post("/api/accounts", json={"name": "Savings", "type": "asset", "account_number": "XXXX4321",
+                                              "opening_balance": 0}).json()  # fmt: skip
+    card = {"name": "Amazon Pay", "last4": "3003", "statement_day": 12, "due_mode": "days_after", "due_value": 20,
+            "linked_cards": [{"last4": "8007"}]}  # fmt: skip
+    card_acct = client.post("/api/cards", json=card).json()["id"]
+    db = SessionLocal()
+    try:
+        assert account_for_last4(db, "321") == acct["id"]
+        assert account_for_last4(db, "003") == card_acct
+        assert account_for_last4(db, "007") == card_acct  # a linked card
+        assert account_for_last4(db, "999") is None
+    finally:
+        db.close()
+    key = _key(client)
+    _send(client, key, "ICICI Bank Acct XX321 debited for Rs 250.00 on 13-Dec-26; SWIGGY credited. UPI:5342123.")
+    (item,) = client.get("/api/inbox", params={"source": "sms"}).json()["items"]
+    s = client.get(f"/api/inbox/{item['id']}").json()["suggestion"]
+    assert (s["account_last4"], s["account_id"], s["merchant"]) == ("321", acct["id"], "Swiggy")
+
+
+CARD_ALERT = (
+    "Dear Customer, Your ICICI Bank Credit Card XX3003 has been used for a transaction of INR 986.37 on "
+    "Dec 14, 2026 at 07:10:33. Info: {}. The Available Credit Limit on your card is INR 82,360.69."
+)
+
+
+@pytest.mark.parametrize(
+    ("info", "merchant"),
+    [("ZOMATO", "Zomato"), ("RAZ*Swiggy", "RAZ*Swiggy"), ("FlipkartMinutes", "FlipkartMinutes"),
+     ("UPI-670500578473-Oberoi M", "Oberoi M"), ("SWIGGY PVT LTD FOOD1", "Swiggy Pvt Ltd Food1")],
+)  # fmt: skip
+def test_card_alert_info_is_the_merchant(info, merchant):
+    from app.modules.gmail.alerts import parse_alert
+
+    s = parse_alert("Transaction alert", CARD_ALERT.format(info), datetime(2026, 12, 14))
+    assert (s.merchant, s.account_last4, s.amount) == (merchant, "3003", 98_637)
+
+
+def test_card_payment_received_has_the_cards_last_digits_and_no_merchant():
+    from app.modules.gmail.alerts import parse_alert
+
+    text = ("Dear Customer, Dec 05,2026 Greetings from ICICI Bank! We have received payment of INR 44,438.45 on "
+            "your ICICI Bank Credit Card account 4315 XXXX XXXX 3003 on 05-Dec-2026. Looking forward to more "
+            "opportunities to be of service to you.")  # fmt: skip
+    s = parse_alert("Payment received", text, datetime(2026, 12, 6))
+    assert (s.type, s.amount, s.account_last4, s.merchant) == ("deposit", 4_443_845, "3003", None)
+
+
+def test_same_amount_to_someone_else_is_not_already_recorded(client, bank):
+    from .helpers import spend
+
+    acct = client.post("/api/accounts", json={"name": "Savings", "type": "asset", "account_number": "XXXX4321",
+                                              "opening_balance": 100_000}).json()  # fmt: skip
+    key = _key(client)
+    _send(client, key, "ICICI Bank Acct XX321 debited for Rs 50.00 on 14-Dec-26; Oberoi Mall credited. UPI:5342.")
+    (item,) = client.get("/api/inbox", params={"source": "sms"}).json()["items"]
+
+    def recorded():
+        return [t["id"] for t in client.get(f"/api/inbox/{item['id']}").json()["looks_recorded"]]
+
+    other = {"date": "2026-12-14", "source_id": acct["id"]}
+    spend(client, acct, 5_000, payee="Chai Point", desc="Tea", **other)
+    assert recorded() == []  # same amount, same day, someone else
+    by_hand = spend(client, acct, 5_000, payee="Dining", desc="Snacks", **other)  # a stand-in: can't tell
+    same = spend(client, acct, 5_000, payee="OBEROI MALL MUMBAI", desc="UPI", **other)
+    assert set(recorded()) == {by_hand["id"], same["id"]}
+
+
+def test_names_differ():
+    from app.modules.transactions.names import names_differ
+
+    assert names_differ("Chai Point", "Oberoi Mall")
+    assert not names_differ("Oberoi M", "OBEROI MALL MUMBAI")  # cut off
+    assert not names_differ("Fashnear Technologies Pri", "FASHNEAR TECHNOLOGIES PRIVATE LIMITED")
+    assert not names_differ("Akeel Ahmad", "UPI/AKEEL AHMAD/akeel@okaxis/rent")
+    assert not names_differ(None, "Swiggy") and not names_differ("UPI 12345", "Swiggy")  # one side unknown
+
+
+def test_sms_and_email_for_different_payees_are_not_twins(client):
+    key = _key(client)
+    _send(client, key, "ICICI Bank Acct XX321 debited for Rs 250.00 on 14-Dec-26; SWIGGY credited. UPI:1.",
+          received_at="2026-12-14T10:00:00+05:30")  # fmt: skip
+    _send(client, key, "ICICI Bank Acct XX321 debited for Rs 250.00 on 14-Dec-26; ZOMATO credited. UPI:2.",
+          received_at="2026-12-14T10:05:00+05:30")  # fmt: skip
+    from app.db import SessionLocal
+    from app.modules.gmail.models import GmailMessage
+    from app.modules.gmail.twins import find_twin
+
+    db = SessionLocal()
+    try:
+        sms = list(db.query(GmailMessage))
+        email = GmailMessage(id="e1", source="email", status="new", sent_at=sms[0].sent_at, subject="Alert",
+                             body_text="Rs 250.00 debited from A/c XX4321 on 14-12-26 to VPA zomato@icici.")  # fmt: skip
+        db.add(email)
+        db.flush()
+        twin = find_twin(db, email)
+        assert twin is not None and "ZOMATO" in twin.body_text  # the Zomato SMS, not the Swiggy one
+    finally:
+        db.rollback()
+        db.close()

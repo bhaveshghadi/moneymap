@@ -461,3 +461,10 @@ button.spend-tile:focus-visible { outline: 2px solid var(--indigo-500); }
   .spend-tile { padding: 12px 14px; }
   .spend-tile-value { font-size: 18px; }
 }
+
+/* category suggestions under the Category select (TxnForm) */
+.cat-sugs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.cat-sugs-label { font-size: 12px; color: var(--fg-3); margin-right: 2px; }
+.cat-sugs .chip { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 11px; border-radius: 12px; font-size: 12.5px; cursor: pointer; text-align: left; max-width: 100%; }
+.cat-sugs .chip .why { font-size: 11px; font-weight: 400; color: var(--fg-3); white-space: normal; }
+.cat-sugs .chip.on .why { color: rgba(255,255,255,0.85); }

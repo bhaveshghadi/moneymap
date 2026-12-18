@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -8,7 +8,8 @@ from ...db import get_db
 from ..auth.security import current_user
 from ..transactions.models import Transaction, TransactionType, report_date, transaction_tag
 from .models import Category, Tag
-from .schemas import CategoryIn, CategoryOut, CategoryPatch, TagIn, TagOut
+from .schemas import CategoryIn, CategoryOut, CategoryPatch, CategorySuggestion, TagIn, TagOut
+from .suggest import suggest
 
 router = APIRouter(tags=["categories & tags"], dependencies=[Depends(current_user)])
 
@@ -50,6 +51,18 @@ def _get_cat(db: Session, cid: int) -> Category:
     if c is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Category not found")
     return c
+
+
+@router.get("/categories/suggest", response_model=list[CategorySuggestion])
+def suggest_categories(
+    text: str = Query(max_length=500),
+    type_: str = Query(alias="type", pattern="^(withdrawal|deposit)$"),
+    amount: int = Query(default=0, ge=0),
+    account_id: int | None = None,
+    db: Session = Depends(get_db),
+) -> list[CategorySuggestion]:
+    """Up to 3 categories for what you're typing: your rules, your past transactions, common merchants."""
+    return [CategorySuggestion(**vars(s)) for s in suggest(db, text, type_, amount, account_id)]
 
 
 @router.post("/categories", response_model=CategoryOut, status_code=201)

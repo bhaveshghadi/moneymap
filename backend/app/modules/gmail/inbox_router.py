@@ -41,7 +41,8 @@ def _linked(db: Session, ids: list[str]) -> dict[str, int]:
 
 def account_for_last4(db: Session, last4: str) -> int | None:
     """The one active bank, cash or credit card account whose number (or a card's last 4 digits, its
-    own or a linked card's) ends in `last4`; None when there's none or more than one."""
+    own or a linked card's) ends in `last4`; None when there's none or more than one.
+    SMS alerts often give only 3 digits ("A/c XX123"), so it's "ends with", not "equals"."""
     from ..cards.models import card_numbers
 
     cards = card_numbers(db)
@@ -49,13 +50,15 @@ def account_for_last4(db: Session, last4: str) -> int | None:
     matches = [
         a.id
         for a in db.scalars(select(Account).where(Account.type.in_(types), Account.active.is_(True)))
-        if (a.account_number or "").replace(" ", "").endswith(last4) or last4 in cards.get(a.id, ())
+        if (a.account_number or "").replace(" ", "").endswith(last4)
+        or any(n.endswith(last4) for n in cards.get(a.id, ()))
     ]
     return matches[0] if len(matches) == 1 else None
 
 
-def suggestion_for(db: Session, m: GmailMessage) -> AlertSuggestionOut | None:
-    """Transaction pre-fill for an alert email; None for statements and other emails."""
+def suggestion_for(db: Session, m: GmailMessage, guess: bool = True) -> AlertSuggestionOut | None:
+    """Transaction pre-fill for an alert email; None for statements and other emails.
+    `guess`: with no rule, the category from your past transactions or common merchants."""
     if m.attachments and m.doc_type != "transaction_alert":
         return None  # statements come with a PDF — that's for statement import
     s = parse_alert(m.subject, m.body_text or m.snippet, m.sent_at)
@@ -78,6 +81,11 @@ def suggestion_for(db: Session, m: GmailMessage) -> AlertSuggestionOut | None:
     )
     cat = db.get(Category, plan.category_id) if plan.category_id else None
     wanted = "expense" if s.type == "withdrawal" else "income"
+    if (cat is None or cat.kind != wanted) and guess and merchant:
+        from ..categories.suggest import suggest
+
+        best = suggest(db, merchant, s.type, s.amount or 0, account_id, limit=1, rules=False)
+        cat = db.get(Category, best[0].category_id) if best else None
     return AlertSuggestionOut(
         type=s.type,
         amount=s.amount,
@@ -128,7 +136,7 @@ def list_inbox(
     for m in rows:
         item = InboxItem.model_validate(m)
         item.transaction_count = linked.get(m.id, 0)
-        item.is_alert = suggestion_for(db, m) is not None
+        item.is_alert = suggestion_for(db, m, guess=False) is not None
         items.append(item)
     return InboxPage(items=items, total=total, counts=_counts(db))
 
@@ -157,7 +165,8 @@ def _detail(db: Session, m: GmailMessage) -> InboxDetail:
 def looks_recorded(db: Session, s: AlertSuggestionOut) -> list[Transaction]:
     """Transactions already in MoneyMap that may be this alert: same amount (or, for a foreign payment
     without rupees, the same foreign amount) and direction within 2 days
-    (and the same account, when the alert's account is known)."""
+    (and the same account, when the alert's account is known) — and not paid to someone else
+    (when both name who was paid, the names share a word)."""
     same = (
         Transaction.amount == s.amount
         if s.amount is not None
@@ -171,7 +180,11 @@ def looks_recorded(db: Session, s: AlertSuggestionOut) -> list[Transaction]:
     if s.account_id is not None:
         side = Transaction.source_id if s.type == "withdrawal" else Transaction.destination_id
         q = q.where(side == s.account_id)
-    return list(db.scalars(q.order_by(Transaction.date.desc()).limit(3)).unique())
+    from ..transactions.names import names_differ, payee_text, stand_ins
+
+    fillers = stand_ins(db)
+    found = db.scalars(q.order_by(Transaction.date.desc()).limit(20)).unique()
+    return [t for t in found if not names_differ(s.merchant, payee_text(t, fillers))][:3]
 
 
 @router.get("/{mid}", response_model=InboxDetail)

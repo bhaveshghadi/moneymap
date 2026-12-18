@@ -106,5 +106,5 @@ def test_inbox_alert_in_dollars(client, bank):
     assert (sug["amount"], sug["foreign_currency"], sug["foreign_amount"]) == (None, "USD", 500)
     assert s["looks_recorded"] == []
     # recorded by hand with the rupees from the card statement: it now looks recorded
-    spend(client, bank, 43_210, date="2026-11-24", foreign_currency="USD", foreign_amount=500)
+    spend(client, bank, 43_210, payee="Hugging Face", date="2026-11-24", foreign_currency="USD", foreign_amount=500)
     assert len(client.get(f"/api/inbox/{item['id']}").json()["looks_recorded"]) == 1

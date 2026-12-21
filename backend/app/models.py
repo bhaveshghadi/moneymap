@@ -15,6 +15,7 @@ from .modules.gmail.models import (  # noqa: F401
     GmailMessage,
     GmailRun,
 )
+from .modules.groceries.models import GroceryGroup, GroceryItem, GroceryLine, GroceryMonthLine  # noqa: F401
 from .modules.investments.models import (  # noqa: F401
     BondPayout,
     CasFund,

@@ -23,6 +23,7 @@ from .modules.gmail.auto import start_auto_checks
 from .modules.gmail.fetch import recover_stuck_runs
 from .modules.gmail.inbox_router import router as inbox_router
 from .modules.gmail.router import router as gmail_router
+from .modules.groceries.router import router as groceries_router
 from .modules.guide.router import router as guide_router
 from .modules.investments.fund_router import router as funds_router
 from .modules.investments.nav import start_daily_updates
@@ -100,6 +101,7 @@ for r in (
     funds_router,  # before investments_router: /investments/cas isn't an account id
     investments_router,
     rules_router,
+    groceries_router,
     savings_router,
     guide_router,
     gmail_router,

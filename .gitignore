@@ -25,3 +25,6 @@ secret_key
 
 # AI
 *.md
+
+# Tailscale sidecar node state (contains node keys)
+tailscale-moneymap-state/

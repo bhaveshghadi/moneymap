@@ -97,6 +97,14 @@ const HELP: Record<string, Help> = {
     what: 'Regular payments — rent, phone, internet, subscriptions, premiums — and whether this month’s is paid.',
     how: ['Add a bill with its usual amount and due day.', 'Matching expenses are linked to the bill by themselves.'],
   },
+  groceries: {
+    what: 'What the house needs each month, what you bought, and how prices change.',
+    how: [
+      'In Items, give each thing a monthly quantity (rice 10 kg, milk 30 L) and, if you like, the price you checked.',
+      'Add the items to a grocery payment (open it in Grocery payments, or from the transaction), or use Add purchase for one not recorded yet.',
+      'Reports show the month by group and item, and which prices went up.',
+    ],
+  },
   'piggy-banks': {
     what: 'Savings goals and your emergency fund. The money stays in your bank; a goal only earmarks part of it.',
     how: [

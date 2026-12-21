@@ -1254,3 +1254,113 @@ export interface GmailAuto {
   last_error: string | null;
   next_check_at: string | null;
 }
+
+// ---------------------------------------------------------------- groceries
+// Quantities are numbers in the item's unit (1.5 = 1.5 kg); prices are paise per unit.
+export type GroceryUnit = 'kg' | 'l' | 'pack' | 'piece';
+export type GroceryEntryUnit = GroceryUnit | 'g' | 'ml' | 'dozen';
+
+export interface GroceryGroup {
+  id: number;
+  name: string;
+  position: number;
+  item_count: number;
+}
+
+export interface GroceryItem {
+  id: number;
+  name: string;
+  group_id: number | null;
+  group: string | null;
+  unit: GroceryUnit;
+  monthly_qty: number | null;
+  expected_price: number | null;
+  active: boolean;
+  last_price: number | null;
+  last_bought: string | null;
+  last_shop: string | null;
+  purchases: number;
+}
+
+export interface GroceryLine {
+  id: number;
+  item_id: number;
+  name: string;
+  group: string | null;
+  unit: GroceryUnit;
+  qty: number;
+  amount: number;
+  unit_price: number;
+}
+
+export interface GroceryPurchase {
+  transaction_id: number;
+  date: string;
+  payee: string | null;
+  account: string;
+  amount: number;
+  category: string | null;
+  lines: GroceryLine[];
+  itemised: number;
+  other: number;
+}
+
+export interface GroceryMonthRow {
+  item_id: number;
+  name: string;
+  group_id: number | null;
+  group: string | null;
+  unit: GroceryUnit;
+  standing: number | null;
+  needed: number | null;
+  bought: number;
+  spent: number;
+  left: number;
+  price: number | null;
+  estimate: number | null;
+  done: boolean;
+  ticked: boolean;
+  one_off: boolean;
+  changed: boolean;
+}
+
+export interface GroceryMonth {
+  month: string;
+  rows: GroceryMonthRow[];
+  estimate: number;
+  grocery_spend: number;
+  itemised: number;
+  budget: { name: string; limit: number | null; spent: number } | null;
+  purchases: { transaction_id: number; date: string; payee: string | null; amount: number; itemised: number; line_count: number }[];
+}
+
+export interface GroceryReport {
+  month: string;
+  trend: { month: string; spend: number; itemised: number }[];
+  spend: number;
+  prev_spend: number;
+  groups: { group: string; spent: number; prev: number }[];
+  items: {
+    item_id: number;
+    name: string;
+    group: string | null;
+    unit: GroceryUnit;
+    qty: number;
+    spent: number;
+    avg_price: number | null;
+    prev_qty: number;
+    prev_spent: number;
+    prev_avg_price: number | null;
+  }[];
+}
+
+export interface GroceryPrices {
+  item_id: number;
+  name: string;
+  group: string | null;
+  unit: GroceryUnit;
+  points: { date: string; unit_price: number; qty: number; shop: string | null }[];
+  latest: number;
+  before: number | null;
+  change_pct: number | null;
+}

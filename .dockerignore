@@ -13,3 +13,5 @@ backend/data
 .env
 docs
 .github
+
+tailscale-moneymap-state

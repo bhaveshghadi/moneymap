@@ -5,7 +5,7 @@ import type { Account, Category, LoanCountMode, LoanDetail, LoanFirstInterest, L
 import { api, qs } from '../lib/api';
 import { fmtDate, inr, paiseToInput, rs, toPaise, todayIso } from '../lib/format';
 import { useApi, useShell } from '../contexts/ShellCtx';
-import { useMask } from '../contexts/MaskCtx';
+import { useHidden } from '../contexts/MaskCtx';
 import { Dialog, useDialogClose } from '../primitives/Dialog';
 import { Button } from '../primitives/Button';
 import { Money } from '../primitives/Money';
@@ -198,7 +198,7 @@ export function LoanFormBody({ initial, banner }: { initial?: LoanStatementResul
   const router = useRouter();
   const stay = useStay();
   const { bump } = useShell();
-  const { masked } = useMask();
+  const masked = useHidden();
   const banks = useApi<Account[]>('/accounts?type=asset&type=cash&include_inactive=false');
   const categories = useApi<Category[]>('/categories');
   const [f, setF] = useState(() => startValues(initial));

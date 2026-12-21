@@ -1,3 +1,6 @@
+import re
+from datetime import datetime, timedelta
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
@@ -6,10 +9,13 @@ from sqlalchemy.orm import Session
 from ...core.once import one_at_a_time
 from ...db import get_db
 from ..auth.security import current_user
+from . import auto as gauto
 from . import client as gclient
 from . import fetch as gfetch
 from .models import GmailMessage, GmailRun
 from .schemas import (
+    GmailAutoIn,
+    GmailAutoOut,
     GmailConnectIn,
     GmailConnectOut,
     GmailDisconnectIn,
@@ -198,3 +204,41 @@ def _run(db: Session, run_id: int) -> GmailRun:
     if run is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Fetch not found")
     return run
+
+
+# ---------- automatic check ----------
+
+
+def _auto_out(db: Session) -> GmailAutoOut:
+    s, st = gauto.get_settings(db), gauto.get_state(db)
+    nxt = None
+    if s.on:
+        nxt = st.last_check_at + timedelta(minutes=s.every) if st.last_check_at else datetime.now().astimezone()
+    return GmailAutoOut(
+        **s.model_dump(),
+        **st.model_dump(exclude={"checked_to"}),
+        connected=bool(gclient.connected_mailboxes(db)),
+        next_check_at=nxt.replace(microsecond=0) if nxt else None,
+    )
+
+
+@router.get("/auto", response_model=GmailAutoOut)
+def auto_status(db: Session = Depends(get_db)) -> GmailAutoOut:
+    """Automatic check: your choices and how the last check went."""
+    return _auto_out(db)
+
+
+@router.put("/auto", response_model=GmailAutoOut)
+def auto_save(body: GmailAutoIn, db: Session = Depends(get_db)) -> GmailAutoOut:
+    for line in body.custom:
+        if re.search(r"\b(after|before|older_than|newer_than):", line):
+            raise HTTPException(422, f"Leave dates out of your searches (each check adds them): {line}")
+    gauto.save_settings(db, gauto.AutoSettings(**body.model_dump()))
+    return _auto_out(db)
+
+
+@router.post("/auto/check", response_model=GmailAutoOut)
+def auto_check_now(db: Session = Depends(get_db)) -> GmailAutoOut:
+    """Check now (also when automatic checks are off). Problems come back in last_error."""
+    gauto.check(db)
+    return _auto_out(db)

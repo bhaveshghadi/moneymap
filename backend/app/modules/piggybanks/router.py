@@ -46,12 +46,29 @@ def monthly_needed(target_amount: int, saved: int, target_date: date | None, tod
     return remaining if months <= 0 else -(-remaining // months)
 
 
+def this_month(db: Session, p: PiggyBank, saved: int, today: date | None = None) -> tuple[int | None, int]:
+    """(this month's share, net amount set aside this month). The share is worked out from what was saved
+    when the month began, so setting money aside during the month doesn't change it."""
+    today = today or date.today()
+    start = today.replace(day=1)
+    this = int(
+        db.scalar(
+            select(func.coalesce(func.sum(PiggyEvent.amount), 0)).where(
+                PiggyEvent.piggy_id == p.id, PiggyEvent.date >= start
+            )
+        )
+    )
+    due = monthly_needed(p.target_amount, saved - this, p.target_date, today) if p.active else None
+    return due, this
+
+
 def piggy_out(db: Session, p: PiggyBank, saved: dict[int, int]) -> PiggyOut:
     out = PiggyOut.model_validate(p)
     out.saved = saved.get(p.id, 0)
     out.account_balance = _account_balance(db, p.account)
     out.account_available = out.account_balance - _set_aside_on(db, p.account_id, saved)
     out.monthly_needed = monthly_needed(p.target_amount, out.saved, p.target_date)
+    out.month_due, out.month_set_aside = this_month(db, p, out.saved)
     out.is_emergency = db.scalar(select(EmergencyFund.id).where(EmergencyFund.piggy_id == p.id)) is not None
     return out
 

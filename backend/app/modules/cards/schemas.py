@@ -11,10 +11,42 @@ CycleStatus = Literal["unbilled", "nothing_due", "billed", "partly_paid", "paid"
 Network = Literal["visa", "mastercard", "rupay", "amex", "diners", "other"]
 
 
+class LinkedCard(BaseModel):
+    """Another card billed on this card (add-on / linked card)."""
+
+    last4: str
+    name: str | None = Field(default=None, max_length=60)
+    network: Network | None = None
+
+    @field_validator("last4")
+    @classmethod
+    def _last4(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not (len(v) == 4 and v.isdigit()):
+            raise ValueError("Each linked card needs its last 4 digits (4 numbers)")
+        return v
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
+
+
+def _unique_linked(v: list[LinkedCard] | None) -> list[LinkedCard] | None:
+    if v is None:
+        return None
+    out: list[LinkedCard] = []
+    for c in v:
+        if all(o.last4 != c.last4 for o in out):
+            out.append(c)
+    return out
+
+
 class CardIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     bank: str | None = Field(default=None, max_length=80)
     last4: str | None = None
+    linked_cards: list[LinkedCard] = Field(default=[], max_length=10)  # add-on / linked cards on the same bill
     network: Network | None = None
     credit_limit: int = Field(default=0, ge=0, le=10**13)  # paise
     statement_day: int = Field(ge=1, le=31)
@@ -45,11 +77,17 @@ class CardIn(BaseModel):
             raise ValueError("Last 4 digits must be 4 numbers")
         return v
 
+    @field_validator("linked_cards")
+    @classmethod
+    def _linked(cls, v: list[LinkedCard] | None) -> list[LinkedCard] | None:
+        return _unique_linked(v)
+
 
 class CardPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     bank: str | None = Field(default=None, max_length=80)
     last4: str | None = None
+    linked_cards: list[LinkedCard] | None = Field(default=None, max_length=10)
     network: Network | None = None
     credit_limit: int | None = Field(default=None, ge=0, le=10**13)
     statement_day: int | None = Field(default=None, ge=1, le=31)
@@ -63,6 +101,7 @@ class CardPatch(BaseModel):
     notes: str | None = None
 
     _last4 = field_validator("last4")(CardIn._last4.__func__)  # type: ignore[attr-defined]
+    _linked = field_validator("linked_cards")(CardIn._linked.__func__)  # type: ignore[attr-defined]
 
 
 class CycleOut(BaseModel):
@@ -85,6 +124,7 @@ class CardOut(BaseModel):
     name: str
     bank: str | None
     last4: str | None
+    linked_cards: list[LinkedCard] = []  # add-on / linked cards billed on this card
     network: str | None
     color: str
     credit_limit: int

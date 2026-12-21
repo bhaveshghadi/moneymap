@@ -18,7 +18,35 @@ services:
       MONEYMAP_GOOGLE_CLIENT_SECRET: "${MONEYMAP_GOOGLE_CLIENT_SECRET:-}"
     volumes:
       - data:/data          # Compose names it moneymap_data
+    networks:
+      default:
+        aliases:
+          - moneymap-app    # unique name for the tailscale sidecar (its own hostname is "moneymap")
     restart: unless-stopped
+
+  # Tailscale Funnel sidecar (same pattern as immich's tailscale-photos):
+  # publishes https://moneymap.<tailnet>.ts.net -> moneymap-app:3000 with Tailscale's TLS.
+  # Not "moneymap": inside this container that name is its own hostname.
+  # Put TS_AUTHKEY in .env (gitignored); empty = log in via the URL in `docker compose logs tailscale-moneymap`.
+  tailscale-moneymap:
+    image: tailscale/tailscale:latest
+    container_name: tailscale-moneymap
+    hostname: moneymap
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY:-}
+      - TS_STATE_DIR=/var/lib/tailscale
+    volumes:
+      - ./tailscale-moneymap-state:/var/lib/tailscale   # node identity; gitignored
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: >
+      sh -c "/usr/local/bin/containerboot &
+            sleep 5 &&
+            tailscale funnel --bg http://moneymap-app:3000 &&
+            wait"
+    restart: unless-stopped
+    depends_on:
+      - moneymap
 
 volumes:
   data:

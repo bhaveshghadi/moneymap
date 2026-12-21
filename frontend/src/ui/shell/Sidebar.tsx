@@ -22,6 +22,7 @@ const MAIN: NavItem[] = [
   { href: '/savings-plan', label: 'Savings plan', icon: 'chart-pie' },
   { href: '/budgets', label: 'Budgets', icon: 'gauge' },
   { href: '/bills', label: 'Bills', icon: 'receipt-text' },
+  { href: '/groceries', label: 'Groceries', icon: 'shopping-basket' },
   { href: '/piggy-banks', label: 'Piggy banks', icon: 'piggy-bank' },
 ];
 

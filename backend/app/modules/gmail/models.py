@@ -106,6 +106,10 @@ class GmailMessage(Base):
     matched_query: Mapped[str | None] = mapped_column(Text)
     size_estimate: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(16), default="new", index=True)  # new | handled | ignored
+    # email (fetched from Gmail) | sms (sent by your phone, modules/sms); an SMS has no mailbox / run / attachments
+    source: Mapped[str] = mapped_column(String(8), default="email", server_default="email", index=True)
+    # the SMS / email already in the Inbox for the same payment (this one was set aside as ignored)
+    twin_id: Mapped[str | None] = mapped_column(String(64))
     fetched_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     attachments: Mapped[list["GmailAttachment"]] = relationship(

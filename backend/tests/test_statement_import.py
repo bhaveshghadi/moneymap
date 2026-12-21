@@ -114,11 +114,15 @@ def test_review_suggestions_duplicates_and_import(client, icici):
     rows = rows_by_payee(d)
     assert rows["Swiggy"]["status"] == "ready" and rows["Swiggy"]["category_id"] == dining
     assert rows["Swiggy"]["suggestion"].startswith("Like 1 past")
-    assert rows["Zepto"]["status"] == "needs_category" and rows["Zepto"]["suggestion"] is None  # no history
+    # no rule or history for Zepto: the usual category for it
+    assert rows["Zepto"]["category_id"] == cat(client, "Quick Commerce")
+    assert rows["Zepto"]["suggestion"] == "Usual for Zepto"
     assert rows["Dmart"]["status"] == "duplicate" and rows["Dmart"]["include"] is False
-    assert rows["Ramesh Kumar"]["status"] == "needs_category" and rows["Ramesh Kumar"]["amount"] == -1_500_000
+    assert rows["Ramesh Kumar"]["amount"] == -1_500_000
+    assert rows["Ramesh Kumar"]["category_id"] == housing  # the UPI note says "rent"
     salary = next(r for r in d["rows"] if "SALARY" in r["description"])
-    assert salary["kind"] == "income" and salary["amount"] == 9_000_000 and salary["status"] == "needs_category"
+    assert salary["kind"] == "income" and salary["amount"] == 9_000_000
+    assert salary["status"] == "ready" and salary["suggestion"] == "Usual for Salary"
     ccpay = next(r for r in d["rows"] if "CC PAYMENT" in r["description"])
     assert ccpay["kind"] == "transfer" and ccpay["status"] == "needs_account"
 

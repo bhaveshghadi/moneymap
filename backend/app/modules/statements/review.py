@@ -171,16 +171,20 @@ def suggest_from_history(db: Session, row: StatementRow) -> tuple[int | None, in
 
 
 def find_duplicate(db: Session, row: StatementRow, account_id: int, claimed: set[int]) -> int | None:
-    """An existing transaction on this account with the same amount within ±2 days."""
-    q = select(Transaction.id).where(
+    """An existing transaction on this account with the same amount within ±2 days — not one paid to
+    someone else (when both name who was paid, the names share a word)."""
+    from ..transactions.names import names_differ, payee_text, stand_ins
+
+    fillers = stand_ins(db)
+    q = select(Transaction).where(
         or_(Transaction.source_id == account_id, Transaction.destination_id == account_id),
         Transaction.amount == abs(row.amount),
         Transaction.date >= row.date - timedelta(days=2),
         Transaction.date <= row.date + timedelta(days=2),
     )
-    for tid in db.scalars(q.order_by(Transaction.date)):
-        if tid not in claimed:
-            return tid
+    for t in db.scalars(q.order_by(Transaction.date)).unique():
+        if t.id not in claimed and not names_differ(f"{row.payee} {row.description}", payee_text(t, fillers)):
+            return t.id
     # money into / out of an investment (a SIP recorded from a CAS is dated on the fund's
     # side, a few days after the bank debit): same amount within ±6 days
     inv = select(Account.id).where(Account.type == AccountType.investment.value)
@@ -234,10 +238,13 @@ def suggest_transfer_account(db: Session, account: Account, row: StatementRow) -
         return None, None
     cards = _active(db, AccountType.credit_card)
     digits = re.sub(r"\D", " ", row.raw)
+    from ..cards.models import card_numbers
+
+    numbers = card_numbers(db)
     for c in cards:
-        num = (c.account_number or "")[-4:]
-        if num and re.search(rf"(?<!\d){num}(?!\d)", digits):
-            return c.id, f"Card ending {num} is in the description"
+        for num in sorted({(c.account_number or "")[-4:], *numbers.get(c.id, ())}):
+            if num and re.search(rf"(?<!\d){num}(?!\d)", digits):
+                return c.id, f"Card ending {num} is in the description"
     if len(cards) == 1:
         return cards[0].id, "Your only credit card"
     return None, None
@@ -342,6 +349,18 @@ def _suggest(
     if not why:
         cat, bud, why = suggest_from_history(db, row)
         kind = "history" if why else None
+    if not why and row.kind in ("expense", "income"):  # similar words in your past transactions, or a common merchant
+        from ..categories.suggest import suggest
+
+        best = suggest(
+            db,
+            f"{row.payee} {row.description}",
+            "withdrawal" if row.kind == "expense" else "deposit",
+            rules=False,
+            limit=1,
+        )
+        if best:
+            cat, why, kind = best[0].category_id, best[0].reason, "history"
     if card and row.kind == "expense" and FEE_RE.search(row.raw):
         cat, bud, why, kind = _category_id(db, FEE_CATEGORY), None, "Card fee or interest", "card"
     elif card and row.kind == "income" and not cat:

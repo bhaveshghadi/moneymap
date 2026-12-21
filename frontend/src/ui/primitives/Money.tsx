@@ -1,6 +1,6 @@
 'use client';
 import { useState, type CSSProperties } from 'react';
-import { useMask } from '../contexts/MaskCtx';
+import { useHidden } from '../contexts/MaskCtx';
 import { inr, inr2, inrCompact } from '../lib/format';
 
 interface MoneyProps {
@@ -21,10 +21,12 @@ interface MoneyProps {
    * are the topbar mask toggle and the provenance drawer the row opens.
    */
   interactive?: boolean;
+  /** Hidden by the eye toggle even outside Overview / Accounts (a balance shown elsewhere). */
+  hideable?: boolean;
 }
 
-export function Money({ amount, sign = false, pos = false, className = '', size, compact = false, precise = false, interactive = true }: MoneyProps) {
-  const { masked } = useMask();
+export function Money({ amount, sign = false, pos = false, className = '', size, compact = false, precise = false, interactive = true, hideable }: MoneyProps) {
+  const masked = useHidden(hideable);
   const [revealed, setRevealed] = useState(false);
   const show = !masked || revealed;
   const cls = pos ? 'pos' : 'neg';

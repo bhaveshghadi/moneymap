@@ -198,7 +198,7 @@ def test_sms_wordings(text, expected):
 
 def test_sms_with_only_three_digits_finds_the_account(client, bank):
     from app.db import SessionLocal
-    from app.modules.gmail.inbox_router import account_for_last4
+    from app.modules.gmail.accounts import AccountFinder
 
     acct = client.post("/api/accounts", json={"name": "Savings", "type": "asset", "account_number": "XXXX4321",
                                               "opening_balance": 0}).json()  # fmt: skip
@@ -207,10 +207,11 @@ def test_sms_with_only_three_digits_finds_the_account(client, bank):
     card_acct = client.post("/api/cards", json=card).json()["id"]
     db = SessionLocal()
     try:
-        assert account_for_last4(db, "321") == acct["id"]
-        assert account_for_last4(db, "003") == card_acct
-        assert account_for_last4(db, "007") == card_acct  # a linked card
-        assert account_for_last4(db, "999") is None
+        finder = AccountFinder(db)
+        assert finder.by_last4("321") == acct["id"]
+        assert finder.by_last4("003") == card_acct
+        assert finder.by_last4("007") == card_acct  # a linked card
+        assert finder.by_last4("999") is None
     finally:
         db.close()
     key = _key(client)
@@ -300,3 +301,49 @@ def test_sms_and_email_for_different_payees_are_not_twins(client):
     finally:
         db.rollback()
         db.close()
+
+
+def test_inbox_filter_by_account_and_card(client, bank):
+    """Bank account, card, all of a kind, or nothing found; the counts follow the other filters."""
+    savings = client.post("/api/accounts", json={"name": "Savings", "type": "asset", "account_number": "XXXX4321",
+                                                 "opening_balance": 0}).json()  # fmt: skip
+    r = client.post("/api/cards", json={"name": "Blue Card", "last4": "9876", "credit_limit": 1_00_000_00,
+                                        "statement_day": 5, "due_mode": "days_after", "due_days": 20})  # fmt: skip
+    assert r.status_code == 201, r.text
+    key = _key(client)
+    _send(client, key, DEBIT)
+    _send(client, key, CREDIT)
+    _send(client, key, "Rs 999.00 spent on Card XX9876 at DMART on 06-12-26.")
+    _send(client, key, "Rs 75.00 debited from A/c XX1111 at CAFE on 07-12-26.")
+
+    def get(**kw):
+        return client.get("/api/inbox", params=kw).json()
+
+    p = get()
+    assert p["total"] == 4 and p["no_account"] == 1
+    assert [(a["name"], a["card"], a["count"]) for a in p["accounts"]] == [
+        ("Savings", False, 2),
+        ("Blue Card", True, 1),
+    ]
+    card = p["accounts"][1]["id"]
+    assert get(account=savings["id"])["total"] == get(account="bank")["total"] == 2
+    one = get(account=card)
+    assert one["total"] == 1 and one["items"][0]["accounts"][0]["name"] == "Blue Card"
+    assert len(one["accounts"]) == 2 and one["no_account"] == 1  # the other choices stay on offer
+    assert get(account="card")["total"] == 1
+    none = get(account="none")["items"]
+    assert [(i["accounts"], i["unmatched_last4"]) for i in none] == [([], "1111")]
+    assert get(account="bank", limit=1, offset=1)["total"] == 2
+    assert get(account=card, source="email")["accounts"] == [
+        {"id": card, "name": "Blue Card", "card": True, "count": 0}
+    ]
+    assert client.get("/api/inbox", params={"account": "x"}).status_code == 422
+
+    # recorded in another account than its digits say: the transaction's account counts
+    item = none[0]["id"]
+    r = client.post("/api/transactions", json={"type": "withdrawal", "date": "2026-12-07", "amount": 75_00,
+                                               "description": "Cafe", "source_id": bank["id"],
+                                               "gmail_message_id": item})  # fmt: skip
+    assert r.status_code == 201, r.text
+    assert [i["id"] for i in get(account=bank["id"], status="handled")["items"]] == [item]
+    assert get(account="none", status="all")["total"] == 0

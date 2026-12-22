@@ -67,6 +67,21 @@ def test_split_with_50_30_20(client, bank):
     assert kinds[0] == "on_track" and "invest_extra" in kinds and "uncategorised" in kinds
 
 
+def test_savings_list(client, bank):
+    """Savings line by line: the fund, the "Investment" spending, the piggy bank, the rest in the bank."""
+    _month(client, bank, date(2026, 10, 1))
+    fund = client.get("/api/investments").json()[0]
+    _txn(
+        client, bank, "transfer", 4 * K, "From the fund", "2026-10-20", source_id=fund["id"], destination_id=bank["id"]
+    )
+    p = client.get("/api/savings-plan", params={"month": M}).json()
+    got = [(x["kind"], x["name"], x["amount"]) for x in p["savings_lines"]]
+    assert got[0][:1] == ("investment",) and got[0][2] == 6 * K  # 10,000 in − 4,000 out
+    assert ("investment", "Investment", 5 * K) in got and ("goal", "Trip", 2 * K) in got
+    assert got[-1] == ("bank", "Left in the bank", p["savings_split"]["left_in_bank"])
+    assert sum(x[2] for x in got) == p["savings"]["amount"]  # the list adds up to the savings
+
+
 def test_custom_rule_wants_over(client, bank):
     _month(client, bank, date(2026, 10, 1))
     bad = client.put("/api/savings-plan/settings", json={"rule": "custom", "needs": 60, "wants": 30, "savings": 20})
@@ -88,6 +103,55 @@ def test_pay_yourself_first_and_fixed_income(client, bank):
     assert p["needs"]["target"] is None and p["wants"]["target"] is None  # not judged one by one
     assert p["income_used"] == 120 * K and p["spending"]["target"] == 96 * K and p["spending"]["amount"] == 70 * K
     assert p["savings"]["amount"] == 50 * K  # 1,20,000 − 70,000
+
+
+def test_income_sources_and_salary_plus_share_income(client, bank):
+    """Chosen income categories, a typed salary + actual share income, and the income card."""
+    _month(client, bank, date(2026, 10, 1))  # ₹1,00,000 salary
+    _txn(client, bank, "deposit", 3 * K, "Dividend from a company", "2026-10-12", "Dividend")
+    _txn(client, bank, "deposit", 2 * K, "Birthday", "2026-10-14", "Gift")
+    _txn(client, bank, "deposit", 8 * K, "Salary", "2026-09-30", "Salary")  # the 3 months before
+    put = lambda body: client.put("/api/savings-plan/settings", json={"rule": "50_30_20", **body})  # noqa: E731
+    sal, div = cat_id(client, "Salary"), cat_id(client, "Dividend")
+
+    # all money in (as before)
+    p = client.get("/api/savings-plan", params={"month": M}).json()
+    assert p["income"] == p["income_used"] == 105 * K and p["income_typed"] is None
+    lines = {x["name"]: x for x in p["income_lines"]}
+    assert (lines["Salary"]["amount"], lines["Salary"]["before"], lines["Salary"]["counted"]) == (
+        100 * K,
+        round(8 * K / 3),
+        True,
+    )
+    assert [x["name"] for x in p["income_lines"]][:3] == ["Salary", "Dividend", "Gift"]
+
+    # chosen sources: salary + dividend, the gift left out
+    assert put({"basis": "actual", "income_from": "chosen"}).status_code == 422  # nothing ticked
+    assert (
+        put({"basis": "actual", "income_from": "chosen", "income_categories": [cat_id(client, "Rent")]}).status_code
+        == 422
+    )
+    r = put({"basis": "actual", "income_from": "chosen", "income_categories": [sal, div, div]})
+    assert r.status_code == 200 and r.json()["income_categories"] == sorted([sal, div])
+    p = client.get("/api/savings-plan", params={"month": M}).json()
+    assert p["income"] == 105 * K and p["income_used"] == 103 * K
+    assert {x["name"]: x["counted"] for x in p["income_lines"]} == {"Salary": True, "Dividend": True, "Gift": False}
+
+    # typed salary + the month's actual dividends
+    assert put({"basis": "fixed_plus", "fixed_income": 90 * K}).status_code == 422  # nothing to add on top
+    assert put({"basis": "fixed_plus", "income_categories": [div]}).status_code == 422  # no salary typed
+    assert put({"basis": "fixed_plus", "fixed_income": 90 * K, "income_categories": [div]}).status_code == 200
+    p = client.get("/api/savings-plan", params={"month": M}).json()
+    assert (p["income_used"], p["income_typed"]) == (93 * K, 90 * K)
+    assert {x["name"]: x["counted"] for x in p["income_lines"]} == {"Salary": False, "Dividend": True, "Gift": False}
+    nov = client.get("/api/savings-plan", params={"month": "2026-11"}).json()
+    assert nov["income_used"] == 90 * K  # no dividend that month: the salary alone
+    assert {x["name"] for x in nov["income_lines"]} >= {"Dividend"}  # a chosen source shows even at ₹0
+
+    # a typed take-home counts none of the money in
+    put({"basis": "fixed", "fixed_income": 95 * K})
+    p = client.get("/api/savings-plan", params={"month": M}).json()
+    assert p["income_used"] == p["income_typed"] == 95 * K and not any(x["counted"] for x in p["income_lines"])
 
 
 def test_loan_emi_is_a_need_and_emi_warning(client, bank):

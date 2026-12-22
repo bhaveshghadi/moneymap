@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { api, ApiError, qs, replaceQuery } from '../lib/api';
 import { useApi, useShell } from '../contexts/ShellCtx';
 import { useTxn } from '../contexts/TxnCtx';
-import type { Account, GmailAuto, GmailFound, GmailProvider, GmailRun, GmailStatus, InboxDetail, InboxItem, InboxPage as InboxPageT } from '../lib/types';
+import type { Account, GmailAuto, GmailFound, GmailProvider, GmailRun, GmailStatus, InboxAccount, InboxDetail, InboxItem, InboxPage as InboxPageT } from '../lib/types';
 import { fmtDate, fmtForeign, rs, todayIso } from '../lib/format';
 import { Button } from '../primitives/Button';
 import { Money } from '../primitives/Money';
@@ -84,7 +84,9 @@ export function InboxPage() {
   const [fetching, setFetching] = useState(false);
   const [box, setBox] = useState(''); // only the emails from this Gmail account
   const [source, setSource] = useState(''); // '' both, 'email', 'sms'
-  const page = useApi<InboxPageT>(`/inbox${qs({ status, q: query, limit, mailbox_id: box || undefined, source: source || undefined })}`);
+  const [account, setAccount] = useState(''); // '' all, 'bank', 'card', 'none' or an account id
+  const page = useApi<InboxPageT>(`/inbox${qs({ status, q: query, limit, mailbox_id: box || undefined, source: source || undefined, account: account || undefined })}`);
+  const filtered = !!(query || box || source || account);
   const manyBoxes = (gmail.data?.mailboxes.length ?? 0) > 1;
 
   // /inbox?open=<id> (from a transaction's "Source email") — opened once per URL.
@@ -118,7 +120,7 @@ export function InboxPage() {
           <h1>Inbox <PageHelp id="inbox" /></h1>
           <p>Statement emails fetched from Gmail, alerts, and bank SMS sent by your phone. Record transactions from them, or ignore them.</p>
         </div>
-        <div className="actions">
+        <div className="actions" style={{ flexShrink: 0 }}>
           <Button variant="primary" icon="mail-search" onClick={() => setFetching(true)} disabled={!gmail.data?.connected}>
             Fetch from Gmail
           </Button>
@@ -164,7 +166,7 @@ export function InboxPage() {
       />
 
       <div className="filters">
-        <input className="inp grow" placeholder="Filter by sender, subject or text…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter emails" />
+        <input className="inp grow" style={{ flex: '1 1 220px' }} placeholder="Filter by sender, subject or text…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter emails" />
         <select
           className="inp"
           style={{ width: 'auto' }}
@@ -179,6 +181,15 @@ export function InboxPage() {
           <option value="email">Email only</option>
           <option value="sms">SMS only</option>
         </select>
+        <AccountFilter
+          value={account}
+          accounts={data?.accounts ?? []}
+          none={data?.no_account ?? 0}
+          onChange={(v) => {
+            setAccount(v);
+            setLimit(PAGE);
+          }}
+        />
         {manyBoxes && (
           <select
             className="inp"
@@ -203,8 +214,21 @@ export function InboxPage() {
           ) : !data ? (
             <div className="stack" style={{ gap: 8, padding: '6px 0 10px' }}><Skeleton variant="row" count={5} /></div>
           ) : data.items.length === 0 ? (
-            query ? (
-              <EmptyState icon="search-x" title="No emails match" />
+            filtered ? (
+              <EmptyState
+                icon="search-x"
+                title="Nothing matches these filters"
+                action={{
+                  label: 'Clear filters',
+                  onClick: () => {
+                    setQ('');
+                    setQuery('');
+                    setBox('');
+                    setSource('');
+                    setAccount('');
+                  },
+                }}
+              />
             ) : status === 'new' ? (
               <EmptyState
                 icon="inbox"
@@ -247,6 +271,31 @@ export function InboxPage() {
   );
 }
 
+/** Bank accounts and cards the listed items are about, with how many each has. */
+function AccountFilter({ value, accounts, none, onChange }: { value: string; accounts: InboxAccount[]; none: number; onChange: (v: string) => void }) {
+  const banks = accounts.filter((a) => !a.card);
+  const cards = accounts.filter((a) => a.card);
+  const option = (a: InboxAccount) => <option key={a.id} value={a.id}>{a.name} ({a.count})</option>;
+  return (
+    <select className="inp" style={{ width: 'auto', maxWidth: 260 }} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Account or card">
+      <option value="">All accounts and cards</option>
+      {(banks.length > 0 || value === 'bank') && (
+        <optgroup label="Bank accounts">
+          <option value="bank">All bank accounts</option>
+          {banks.map(option)}
+        </optgroup>
+      )}
+      {(cards.length > 0 || value === 'card') && (
+        <optgroup label="Credit cards">
+          <option value="card">All credit cards</option>
+          {cards.map(option)}
+        </optgroup>
+      )}
+      {(none > 0 || value === 'none') && <option value="none">No account found ({none})</option>}
+    </select>
+  );
+}
+
 function EmailRow({ m, showBox, onClick }: { m: InboxItem; showBox: boolean; onClick: () => void }) {
   return (
     <button type="button" className="txn click rowbtn" onClick={onClick}>
@@ -257,6 +306,11 @@ function EmailRow({ m, showBox, onClick }: { m: InboxItem; showBox: boolean; onC
         <div className="mer" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{itemTitle(m)}</div>
         <div className="cat" style={{ flexWrap: 'nowrap', overflow: 'hidden' }}>
           <span style={{ fontWeight: 600, color: 'var(--fg-2)', flexShrink: 0 }}>{m.source === 'sms' ? `SMS · ${m.from_addr ?? 'unknown sender'}` : senderName(m.from_addr)}</span>
+          {m.accounts.length > 0 ? (
+            <span style={{ minWidth: 0, flexShrink: m.source === 'sms' ? 1 : 0, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>· {m.accounts.map((a) => a.name).join(' → ')}</span>
+          ) : m.unmatched_last4 ? (
+            <span style={{ flexShrink: 0 }} title="No single account or card of yours ends in these digits">· ••{m.unmatched_last4}</span>
+          ) : null}
           {m.source !== 'sms' && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>· {m.snippet}</span>}
         </div>
       </div>

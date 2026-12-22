@@ -3,6 +3,8 @@ floating-rate changes, and EMI / part-payment rows matched in bank statement imp
 
 from datetime import date
 
+import pytest
+
 from app.core.dates import add_months
 from app.modules.loans.maths import calc_emi
 
@@ -137,6 +139,26 @@ def test_bank_statement_matches_emi_and_part_payment(client):
     after = client.get(f"/api/loans/{loan['id']}").json()
     assert after["paid_count"] == 9 and after["prepaid"] == 1_63_234_00
     assert after["events"][0]["kind"] == "prepay" and after["events"][0]["mode"] == "reduce_tenure"
+
+
+@pytest.mark.parametrize("mode", ["whole_emi", "interest_only"])
+def test_removing_a_statement_with_its_transactions_undoes_the_loan_payments(client, mode):
+    acct = client.post("/api/accounts", json={"name": "ICICI Savings", "type": "asset", "account_number": "XXXX2840",
+                                              "opening_balance": 50_000_000}).json()
+    loan = _loan(client, name="Personal loan", kind="personal", lender="ICICI Bank", loan_number="LPMUM00048870363",
+                 method="emi_only", principal=4 * LAKH, emi=13_462_00, tenure=36, rate=None, count_mode=mode,
+                 first_emi_date="2026-03-05", start="existing", paid_before=8, pay_from_id=acct["id"])
+    att = add_email(ICICI_LOAN_LINES, mid="loan-stmt3")
+    d = client.post("/api/statements", json={"attachment_id": att, "password": "test-pdf-pass"}).json()
+    swiggy = next(r for r in d["rows"] if "SWIGGY" in r["description"])
+    client.patch(f"/api/statements/{d['id']}/rows/{swiggy['id']}", json={"leave_uncategorised": True})
+    assert client.post(f"/api/statements/{d['id']}/import").json()["imported"] == 3
+    assert client.get("/api/transactions").json()["total"] == (4 if mode == "interest_only" else 3)
+    assert client.delete(f"/api/statements/{d['id']}", params={"transactions": True}).status_code == 204
+    after = client.get(f"/api/loans/{loan['id']}").json()
+    assert (after["paid_count"], after["prepaid"], after["events"]) == (8, 0, [])
+    assert after["outstanding"] == loan["outstanding"]
+    assert client.get("/api/transactions").json()["total"] == 0
 
 
 def test_unlinking_a_statement_row_from_the_loan(client):

@@ -25,8 +25,8 @@ from ..cards.models import CreditCard
 from ..categories.models import Category
 from ..gmail.fetch import attachments_dir
 from ..gmail.models import GmailAttachment
-from ..loans.actions import link_payments, record_prepay
-from ..loans.models import Loan
+from ..loans.actions import link_payments, record_prepay, remove_event
+from ..loans.models import Loan, LoanEvent
 from ..loans.statement import is_loan_statement
 from ..transactions.models import Transaction, TransactionType
 from ..transactions.schemas import TransactionIn
@@ -80,7 +80,14 @@ def _summary(imp: StatementImport) -> StatementSummary:
     s = StatementSummary.model_validate(imp)
     s.row_count = len(imp.rows)
     s.counts = _counts(imp.rows)
+    s.made_transactions = len(_made(imp))
+    s.linked_transactions = sum(r.transaction_id is not None for r in imp.rows) - s.made_transactions
     return s
+
+
+def _made(imp: StatementImport) -> list[StatementRow]:
+    """Rows whose transaction this import added (not an earlier expense it turned into a card payment)."""
+    return [r for r in imp.rows if r.transaction_id is not None and r.link_txn_id != r.transaction_id]
 
 
 def _figures(db: Session, imp: StatementImport) -> CardFigures | None:
@@ -688,11 +695,32 @@ def set_account(sid: int, body: StatementPatch, db: Session = Depends(get_db)) -
 
 
 @router.delete("/{sid}", status_code=204)
-def discard(sid: int, db: Session = Depends(get_db)) -> None:
-    """Discard a draft. Imported transactions are kept (delete them individually)."""
-    imp = _get(db, sid)
-    upload = imp.upload_path
+def remove_statement(sid: int, transactions: bool = False, db: Session = Depends(get_db)) -> None:
+    """Discard a draft or remove an imported statement. What it imported is kept, unless
+    `transactions`: then the import is undone (transactions it added are deleted; a loan
+    part-payment goes back; an expense of yours it turned into a card payment stays)."""
+    imp = db.get(StatementImport, sid)
+    if imp is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Statement not found")
+    upload, mids = imp.upload_path, {imp.gmail_message_id}
+    ids = [r.transaction_id for r in _made(imp)] if transactions else []
+    for ev in list(db.scalars(select(LoanEvent).where(LoanEvent.txn_id.in_(ids)))) if ids else []:
+        remove_event(db, db.get(Loan, ev.loan_id), ev)
     db.delete(imp)
+    db.flush()
+    for t in list(db.scalars(select(Transaction).where(Transaction.id.in_(ids))).unique()) if ids else []:
+        mids.add(t.gmail_message_id)
+        if t.loan_part == "principal":  # an EMI split on import: its interest half goes too
+            for half in db.scalars(
+                select(Transaction).where(
+                    Transaction.loan_id == t.loan_id,
+                    Transaction.loan_n == t.loan_n,
+                    Transaction.loan_part == "interest",
+                )
+            ).unique():
+                db.delete(half)
+        db.delete(t)
+    sync_inbox_status(db, *mids)
     db.commit()
     if upload:
         (uploads_dir() / upload).unlink(missing_ok=True)

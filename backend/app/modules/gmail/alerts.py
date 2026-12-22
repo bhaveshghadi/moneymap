@@ -138,10 +138,19 @@ def _clean_merchant(raw: str) -> str | None:
     return name[:80]
 
 
+def _flat(subject: str | None, body: str | None) -> str:
+    return re.sub(r"\s+", " ", " ".join(filter(None, [subject, body]))[:4000])
+
+
+def find_last4(subject: str | None, body: str | None) -> str | None:
+    """The last 3-4 digits of the account or card a message names ("A/c XX123")."""
+    m = _LAST4.search(_flat(subject, body))
+    return (m[1] or m[2] or m[3]) if m else None
+
+
 def parse_alert(subject: str | None, body: str | None, sent_at: datetime | None) -> AlertSuggestion | None:
     """A suggestion from an alert email, or None when it doesn't look like one."""
-    text = " ".join(filter(None, [subject, body]))[:4000]
-    text = re.sub(r"\s+", " ", text)
+    text = _flat(subject, body)
     if _DECLINED.search(text):
         return None
     inr = next(_payment_amounts(text), None) or _BARE_AMOUNT.search(text)
@@ -166,7 +175,6 @@ def parse_alert(subject: str | None, body: str | None, sent_at: datetime | None)
     # The first direction word wins ("debited … refund" is a debit).
     kind = "withdrawal" if debit and (not credit or debit.start() < credit.start()) else "deposit"
 
-    last4 = _LAST4.search(text)
     merchant = None
     vpa = None if _CARD_PAID.search(text) else _VPA.search(text)
     if vpa:
@@ -187,7 +195,7 @@ def parse_alert(subject: str | None, body: str | None, sent_at: datetime | None)
         amount=amount,
         date=when,
         merchant=merchant,
-        account_last4=(last4[1] or last4[2] or last4[3]) if last4 else None,
+        account_last4=find_last4(subject, body),
         foreign_currency=foreign[0] if foreign else None,
         foreign_amount=foreign[1] if foreign else None,
     )

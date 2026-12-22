@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '../primitives/Button';
 import { UploadStatement } from '../shared/UploadStatement';
+import { RemoveStatement } from '../shared/RemoveStatement';
 import { useApi } from '../contexts/ShellCtx';
 import type { Account, StatementSummary } from '../lib/types';
 import { fromUtc } from '../lib/format';
@@ -19,6 +20,7 @@ export function StatementsPage() {
   const name = (id: number | null) => accounts.data?.find((a) => a.id === id)?.name ?? '—';
   const sp = useSearchParams();
   const [uploading, setUploading] = useState(sp.get('upload') === '1');
+  const [removing, setRemoving] = useState<StatementSummary | null>(null);
 
   return (
     <div className="content-wrap fade-in">
@@ -55,6 +57,7 @@ export function StatementsPage() {
                   <th>Account</th>
                   <th className="r">Rows</th>
                   <th>Status</th>
+                  <th aria-label="Remove" />
                 </tr>
               </thead>
               <tbody>
@@ -79,6 +82,11 @@ export function StatementsPage() {
                           <span className="badge mint">Ready to import</span>
                         )}
                       </td>
+                      <td className="r">
+                        <button type="button" className="icon-btn" aria-label={`Remove ${s.filename}`} title="Remove statement" onClick={() => setRemoving(s)}>
+                          <Icon name="trash-2" size={15} />
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -87,6 +95,7 @@ export function StatementsPage() {
           </div>
         )}
       </div>
+      {removing && <RemoveStatement st={removing} onClose={() => setRemoving(null)} />}
       {uploading && <UploadStatement onClose={() => setUploading(false)} />}
     </div>
   );

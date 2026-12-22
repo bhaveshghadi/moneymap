@@ -548,6 +548,14 @@ export interface InboxAttachment {
   size: number;
 }
 
+/** A bank account or card an Inbox item is about. */
+export interface InboxAccount {
+  id: number;
+  name: string;
+  card: boolean; // a credit card (else bank / cash)
+  count: number;
+}
+
 export interface InboxItem {
   id: string;
   mailbox_id: number | null;
@@ -564,6 +572,8 @@ export interface InboxItem {
   attachments: InboxAttachment[];
   transaction_count: number;
   is_alert: boolean; // a transaction alert MoneyMap could read
+  accounts: InboxAccount[]; // recorded in / read from it (a card bill has two)
+  unmatched_last4: string | null; // an alert naming an account that isn't one of yours
 }
 
 export interface AlertSuggestion {
@@ -600,6 +610,8 @@ export interface InboxPage {
   items: InboxItem[];
   total: number;
   counts: Record<'new' | 'handled' | 'ignored', number>;
+  accounts: InboxAccount[]; // for the account filter, with the other filters applied
+  no_account: number;
 }
 
 // ---------- statement import
@@ -653,6 +665,8 @@ export interface StatementSummary {
   imported_at: string | null;
   row_count: number;
   counts: Record<StatementRowStatus, number>;
+  made_transactions: number; // transactions it added; removing the statement can remove these too
+  linked_transactions: number; // your own expenses it turned into card payments: always kept
 }
 
 export interface StatementDetail extends StatementSummary {
@@ -1037,7 +1051,7 @@ export interface LoanStatementResult {
 // ---------------------------------------------------------------- savings plan (F18)
 
 export type SavingsRule = '50_30_20' | '60_20_20' | '70_20_10' | '80_20' | 'custom';
-export type SavingsBasis = 'actual' | 'avg3' | 'fixed';
+export type SavingsBasis = 'actual' | 'avg3' | 'fixed' | 'fixed_plus';
 
 export interface SavingsSettings {
   rule: SavingsRule;
@@ -1046,6 +1060,18 @@ export interface SavingsSettings {
   savings: number;
   basis: SavingsBasis;
   fixed_income: number | null; // paise a month
+  income_from: 'all' | 'chosen'; // actual / avg3: all money in, or only income_categories
+  income_categories: number[]; // chosen sources; fixed_plus: what's added on top of the typed salary
+}
+
+export interface SavingsIncomeLine {
+  category_id: number | null;
+  name: string;
+  icon: string;
+  color: string;
+  amount: number;
+  before: number; // a month on average, the 3 months before
+  counted: boolean;
 }
 
 export interface SavingsShare {
@@ -1063,6 +1089,8 @@ export interface SavingsLine {
   color: string;
   amount: number;
   before: number | null;
+  kind?: 'category' | 'investment' | 'goal' | 'bank';
+  ref_id?: number | null; // the investment's account / the piggy bank
 }
 
 export interface SavingsSuggestion {
@@ -1083,6 +1111,8 @@ export interface SavingsPlan {
   period_end: string;
   income: number;
   income_used: number;
+  income_typed: number | null;
+  income_lines: SavingsIncomeLine[];
   needs: SavingsShare;
   wants: SavingsShare;
   spending: SavingsShare;
@@ -1090,6 +1120,7 @@ export interface SavingsPlan {
   savings_split: { to_investments: number; to_goals: number; left_in_bank: number };
   needs_lines: SavingsLine[];
   wants_lines: SavingsLine[];
+  savings_lines: SavingsLine[]; // each investment, piggy bank, left in the bank
   uncategorised: number;
   emi_monthly: number;
   suggestions: SavingsSuggestion[];

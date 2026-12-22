@@ -3,7 +3,8 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 RuleName = Literal["50_30_20", "60_20_20", "70_20_10", "80_20", "custom"]
-Basis = Literal["actual", "avg3", "fixed"]
+Basis = Literal["actual", "avg3", "fixed", "fixed_plus"]
+IncomeFrom = Literal["all", "chosen"]
 
 # needs / wants / savings in %; None for needs and wants = one "spending" share (80/20: pay yourself first)
 PRESETS: dict[str, tuple[int | None, int | None, int]] = {
@@ -19,8 +20,13 @@ class SavingsSettings(BaseModel):
     needs: int | None = Field(default=50, ge=0, le=100)
     wants: int | None = Field(default=30, ge=0, le=100)
     savings: int = Field(default=20, ge=0, le=100)
-    basis: Basis = "actual"  # the income the shares are of: the month's own, the 3-month average, or a fixed take-home
+    # the income the shares are of: the month's own, the 3-month average, a typed take-home, or a typed salary
+    # plus what came in from the chosen sources (dividends, capital gains …) in the month
+    basis: Basis = "actual"
     fixed_income: int | None = Field(default=None, ge=0, le=10**13)  # paise a month
+    # with actual / avg3: all money in, or only the chosen income categories; fixed_plus: the ones added on top
+    income_from: IncomeFrom = "all"
+    income_categories: list[int] = Field(default_factory=list, max_length=50)
 
     @model_validator(mode="after")
     def _shares(self) -> "SavingsSettings":
@@ -28,8 +34,13 @@ class SavingsSettings(BaseModel):
             self.needs, self.wants, self.savings = PRESETS[self.rule]
         elif self.needs is None or self.wants is None or self.needs + self.wants + self.savings != 100:
             raise ValueError("Needs, wants and savings must add up to 100%.")
-        if self.basis == "fixed" and not self.fixed_income:
+        if self.basis in ("fixed", "fixed_plus") and not self.fixed_income:
             raise ValueError("Enter your monthly take-home pay to use it as the income.")
+        self.income_categories = sorted(set(self.income_categories))
+        if self.basis == "fixed_plus" and not self.income_categories:
+            raise ValueError("Tick the income to add on top of your salary, e.g. Dividend.")
+        if self.basis in ("actual", "avg3") and self.income_from == "chosen" and not self.income_categories:
+            raise ValueError("Tick at least one income source.")
         return self
 
 
@@ -48,6 +59,18 @@ class Line(BaseModel):
     color: str
     amount: int
     before: int | None = None  # the average of the 3 months before (for "grew")
+    kind: Literal["category", "investment", "goal", "bank"] = "category"
+    ref_id: int | None = None  # the investment's account / the piggy bank
+
+
+class IncomeLine(BaseModel):
+    category_id: int | None
+    name: str
+    icon: str
+    color: str
+    amount: int  # in the period (per month for the 3-month average)
+    before: int  # a month on average in the 3 months before the period
+    counted: bool  # part of the income the shares are of
 
 
 class SavingsSplit(BaseModel):
@@ -77,6 +100,8 @@ class SavingsPlanOut(BaseModel):
     period_end: str  # first day after
     income: int  # money that came in during the period (per month)
     income_used: int  # the income the shares are of (per the basis)
+    income_typed: int | None = None  # the typed take-home / salary inside income_used
+    income_lines: list[IncomeLine] = []  # money in by income category
     needs: Share
     wants: Share
     spending: Share  # needs + wants together (what 80/20 judges)
@@ -84,6 +109,7 @@ class SavingsPlanOut(BaseModel):
     savings_split: SavingsSplit
     needs_lines: list[Line]  # essential categories, loan EMIs
     wants_lines: list[Line]
+    savings_lines: list[Line] = []  # each investment (+ "Investment" spending), piggy bank, left in the bank
     uncategorised: int  # in wants
     emi_monthly: int  # EMIs of active loans
     suggestions: list[Suggestion]

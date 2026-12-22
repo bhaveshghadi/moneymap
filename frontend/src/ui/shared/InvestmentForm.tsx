@@ -234,6 +234,7 @@ function Body({ investment, onImportCas }: { investment?: InvestmentDetail; onIm
   const stay = useStay();
   const { bump } = useShell();
   const banks = useApi<Account[]>('/accounts?type=asset&type=cash&include_inactive=false');
+  const cards = useApi<Account[]>('/accounts?type=credit_card&include_inactive=false'); // money lent only
   const editing = !!investment;
   const [kind, setKind] = useState<InvestmentKind | null>(investment?.kind ?? null);
   const [sub, setSub] = useState(investment?.subtype ?? '');
@@ -337,7 +338,7 @@ function Body({ investment, onImportCas }: { investment?: InvestmentDetail; onIm
     if (payFrom) body.pay_from_id = Number(payFrom);
     if (!editing && hasAmount && body.amount) {
       body.money = money;
-      if (money === 'bank' && !payFrom) return setError('Choose the bank account the money came from.');
+      if (money === 'bank' && !payFrom) return setError(kind === 'lent' ? 'Choose the account or card the money came from.' : 'Choose the bank account the money came from.');
     }
     if (!editing && kind === 'retirement' && body.current_value && !body.value_date) body.value_date = todayIso();
     setSaving(true);
@@ -546,14 +547,16 @@ function Body({ investment, onImportCas }: { investment?: InvestmentDetail; onIm
               value={money}
               onChange={(x) => setMoney(x as 'already' | 'bank')}
               options={[
-                { value: 'already', label: 'Already invested' },
-                { value: 'bank', label: 'Paid from my bank now' },
+                { value: 'already', label: kind === 'lent' ? 'Already recorded' : 'Already invested' },
+                { value: 'bank', label: kind === 'lent' ? 'Paid now' : 'Paid from my bank now' },
               ]}
             />
             <div className="hint">
               {money === 'already'
                 ? 'Your bank balance stays as it is — the payment is already there or is older than your records.'
-                : 'Records a transfer from the bank to this investment on the date above. It is not spending.'}
+                : kind === 'lent'
+                  ? 'Records the payment on the date above, as money owed to you. It is not spending.'
+                  : 'Records a transfer from the bank to this investment on the date above. It is not spending.'}
             </div>
           </div>
         )}
@@ -566,6 +569,11 @@ function Body({ investment, onImportCas }: { investment?: InvestmentDetail; onIm
             <select id="inv-bank" className="inp" value={payFrom} onChange={(e) => setPayFrom(e.target.value)}>
               <option value="">—</option>
               {(banks.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              {kind === 'lent' && !!cards.data?.length && (
+                <optgroup label="Credit cards">
+                  {cards.data.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </optgroup>
+              )}
             </select>
           </div>
         )}

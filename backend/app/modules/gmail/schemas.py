@@ -96,6 +96,15 @@ class AttachmentOut(ORM):
     size: int
 
 
+class InboxAccount(BaseModel):
+    """A bank account or card an Inbox item is about."""
+
+    id: int
+    name: str
+    card: bool  # a credit card (else bank / cash)
+    count: int = 0  # items, in the filter's list
+
+
 class InboxItem(ORM):
     id: str
     mailbox_id: int | None = None
@@ -112,6 +121,8 @@ class InboxItem(ORM):
     attachments: list[AttachmentOut]
     transaction_count: int = 0
     is_alert: bool = False  # recognised as a transaction alert (a suggestion is ready)
+    accounts: list[InboxAccount] = []  # recorded in / read from it (a card bill has two)
+    unmatched_last4: str | None = None  # an alert naming an account that isn't (or isn't only) one of yours
 
 
 class AlertSuggestionOut(BaseModel):
@@ -143,6 +154,8 @@ class InboxPage(BaseModel):
     items: list[InboxItem]
     total: int
     counts: dict[str, int]
+    accounts: list[InboxAccount] = []  # for the account filter: with the other filters applied
+    no_account: int = 0  # items no account was found for
 
 
 class InboxStatusIn(BaseModel):

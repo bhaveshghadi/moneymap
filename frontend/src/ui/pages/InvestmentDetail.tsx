@@ -311,14 +311,20 @@ function useBanks() {
   return useApi<Account[]>('/accounts?type=asset&type=cash&include_inactive=false');
 }
 
-function BankSelect({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+function BankSelect({ value, onChange, label, withCards = false }: { value: string; onChange: (v: string) => void; label: string; withCards?: boolean }) {
   const banks = useBanks();
+  const cards = useApi<Account[]>('/accounts?type=credit_card&include_inactive=false');
   return (
     <div className="field">
       <label htmlFor="mv-bank">{label}</label>
       <select id="mv-bank" className="inp" value={value} onChange={(e) => onChange(e.target.value)} required>
         <option value="">Choose…</option>
         {(banks.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        {withCards && !!cards.data?.length && (
+          <optgroup label="Credit cards">
+            {cards.data.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </optgroup>
+        )}
       </select>
     </div>
   );
@@ -371,9 +377,9 @@ function MoveBody({ inv, direction, title, preset }: { inv: InvestmentDetail; di
             <input id="mv-date" className="inp" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
           </div>
         </div>
-        <BankSelect value={bank} onChange={setBank} label={direction === 'in' ? 'From account' : 'Into account'} />
+        <BankSelect value={bank} onChange={setBank} label={direction === 'in' ? 'From account' : 'Into account'} withCards={direction === 'in' && inv.kind === 'lent'} />
         <div className="hint">
-          Recorded as a transfer {direction === 'in' ? 'from your bank to this investment' : 'from this investment to your bank'} — not
+          Recorded as a transfer {direction === 'in' ? `from your ${inv.kind === 'lent' ? 'bank or card' : 'bank'} to this investment` : 'from this investment to your bank'} — not
           {direction === 'in' ? ' spending' : ' income'}.
           {inv.kind === 'chit' && direction === 'out' && !inv.payout_on && ' This is the chit payout; the instalments left show as money you still owe.'}
         </div>

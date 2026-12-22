@@ -6,7 +6,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from ..accounts.models import Account
+from ..accounts.models import Account, AccountType
 from ..auth.models import Setting
 from ..transactions.models import Transaction
 from ..transactions.schemas import TransactionIn
@@ -304,10 +304,11 @@ def summary(db: Session, today: date | None = None) -> InvestmentSummary:
 # ---------------------------------------------------------------- money in / out
 
 
-def bank_account(db: Session, account_id: int | None, label: str) -> Account:
+def bank_account(db: Session, account_id: int | None, label: str, card: bool = False) -> Account:
+    """The bank or cash account on the other side; `card`: a credit card will do too."""
     a = db.get(Account, account_id) if account_id else None
-    if a is None or a.type not in BANK_TYPES:
-        raise bad(f"Choose the bank or cash account {label}.")
+    if a is None or not (a.type in BANK_TYPES or (card and a.type == AccountType.credit_card.value)):
+        raise bad(f"Choose the bank{', cash or card' if card else ' or cash'} account {label}.")
     return a
 
 

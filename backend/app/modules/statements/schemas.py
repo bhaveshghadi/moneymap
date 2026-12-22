@@ -75,6 +75,8 @@ class StatementSummary(ORM):
     imported_at: datetime | None
     row_count: int = 0
     counts: dict[str, int] = {}
+    made_transactions: int = 0  # transactions it added (still there): removing it can remove these too
+    linked_transactions: int = 0  # your own expenses it turned into card payments: always kept
 
 
 class StatementOverlap(BaseModel):

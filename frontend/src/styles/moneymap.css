@@ -510,3 +510,8 @@ button.spend-tile:focus-visible { outline: 2px solid var(--indigo-500); }
   .groc-line.head { display: none; }
   .groc-add { padding: 10px 14px 16px; }
 }
+
+/* savings plan: income by source */
+.income-tbl .nm { display: inline-flex; align-items: center; gap: 10px; }
+.income-tbl tr.muted-row td { color: var(--fg-3); }
+.income-tbl tfoot td { border-top: 1px solid var(--border, rgba(0,0,0,0.08)); }

@@ -164,6 +164,37 @@ def test_kind_checks(client):
     assert r.status_code == 422
 
 
+def test_money_lent_from_a_credit_card(client, bank):
+    """You paid someone's bill with your card: you owe the card, they owe you; no spending, no income."""
+    card = client.post("/api/cards", json={"name": "Blue Card", "last4": "9876", "statement_day": 12,
+                                           "due_mode": "days_after", "due_value": 20}).json()  # fmt: skip
+    first = TODAY.replace(day=1)
+    lent = _add(client, kind="lent", person="Ravi", amount=2_000_00, start_date=str(first), money="bank",
+                pay_from_id=card["id"])  # fmt: skip
+    assert lent["value"] == 2_000_00
+    ov = client.get("/api/overview").json()
+    assert ov["cards_owed"] == 2_000_00 and ov["investments_value"] == 2_000_00
+    move = f"/api/investments/{lent['id']}/move"
+    more = {"direction": "in", "amount": 500_00, "date": str(first), "bank_id": card["id"]}
+    assert client.post(move, json=more).status_code == 200
+    # a repayment goes to a bank or cash account, and other investments aren't bought on a card
+    assert client.post(move, json={**more, "direction": "out"}).status_code == 422
+    r = client.post("/api/investments", json={"kind": "fd", "institution": "SBI", "amount": 1_000_00, "rate": 7,
+                                              "compounding": "quarterly", "start_date": str(first),
+                                              "maturity_date": str(TODAY + timedelta(days=365)),
+                                              "money": "bank", "pay_from_id": card["id"]})  # fmt: skip
+    assert r.status_code == 422 and "bank or cash account" in r.text
+    plan = client.get("/api/savings-plan").json()
+    assert plan["savings_split"]["to_investments"] == 2_500_00
+    r = client.post(f"/api/investments/{lent['id']}/close",
+                    json={"date": str(first), "amount": 2_500_00, "bank_id": bank["id"]})  # fmt: skip
+    assert r.status_code == 200 and r.json()["value"] == 0
+    plan = client.get("/api/savings-plan").json()
+    assert plan["savings_split"]["to_investments"] == 0  # out and back again
+    assert plan["income"] == plan["needs"]["amount"] == plan["wants"]["amount"] == 0
+    assert balance(client, bank["id"]) == 10_000_000 + 2_500_00
+
+
 def test_money_in_out_close_reopen_delete(client, bank):
     lent = _add(client, kind="lent", person="Ravi", amount=1_00_000, start_date=str(TODAY - timedelta(days=10)),
                 money="bank", pay_from_id=bank["id"])  # fmt: skip

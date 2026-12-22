@@ -21,11 +21,12 @@ from ..budgets.models import Budget, BudgetCategory
 from ..categories.models import Category
 from ..emergency.service import compute as emergency_compute
 from ..loans.service import monthly_emis
-from ..piggybanks.models import PiggyEvent
+from ..piggybanks.models import PiggyBank, PiggyEvent
 from ..transactions.models import Transaction, TransactionType, report_date
 from .schemas import (
     BudgetProposal,
     BudgetProposals,
+    IncomeLine,
     Line,
     SavingsPlanOut,
     SavingsSettings,
@@ -60,6 +61,10 @@ def get_settings(db: Session) -> SavingsSettings:
 
 
 def save_settings(db: Session, s: SavingsSettings) -> SavingsSettings:
+    if s.income_categories:
+        kinds = dict(db.execute(select(Category.id, Category.kind).where(Category.id.in_(s.income_categories))).all())
+        if any(kinds.get(cid) != "income" for cid in s.income_categories):
+            raise bad("Pick income categories only.")
     row = db.get(Setting, KEY) or Setting(key=KEY, value="")
     row.value = s.model_dump_json()
     db.add(row)
@@ -89,14 +94,16 @@ class Window:
     def __init__(self, db: Session, start: date, end: date):
         self.start, self.end = start, end
         in_w = and_(report_date >= start, report_date < end)
-        self.income = int(
-            db.scalar(
-                select(func.coalesce(func.sum(Transaction.amount), 0)).where(
-                    in_w, Transaction.type == TransactionType.deposit.value
-                )
+        # money in by category (None = uncategorised)
+        self.income_by_cat: dict[int | None, int] = {
+            cid: int(amount)
+            for cid, amount in db.execute(
+                select(Transaction.category_id, func.sum(Transaction.amount))
+                .where(in_w, Transaction.type == TransactionType.deposit.value)
+                .group_by(Transaction.category_id)
             )
-            or 0
-        )
+        }
+        self.income = sum(self.income_by_cat.values())
         # spending: (category, linked to a loan) -> amount
         self.by_cat: dict[int | None, int] = {}
         self.loan_emi = 0
@@ -129,30 +136,35 @@ class Window:
             )
 
         self.loan_principal = moved(balance, AccountType.loan.value)  # loans counted as principal + interest
-        invest_in = moved(balance, AccountType.investment.value)
-        invest_out = int(
-            db.scalar(
-                select(func.coalesce(func.sum(Transaction.amount), 0))
+        # per investment account: money moved in from the bank − money taken back out
+        self.invest_by_acc: dict[int, int] = {}
+        for into, inv_side, bank_side in ((True, dst, src), (False, src, dst)):
+            for acc_id, amount in db.execute(
+                select(inv_side.id, func.sum(Transaction.amount))
+                .select_from(Transaction)
                 .join(src, Transaction.source_id == src.id)
                 .join(dst, Transaction.destination_id == dst.id)
                 .where(
                     in_w,
                     Transaction.type == TransactionType.transfer.value,
-                    src.type == AccountType.investment.value,
-                    dst.type.in_(balance),
+                    inv_side.type == AccountType.investment.value,
+                    # a card too: money lent by paying someone's bill with it (its repayment comes to the bank)
+                    bank_side.type.in_([*balance, AccountType.credit_card.value]),
                 )
+                .group_by(inv_side.id)
+            ):
+                self.invest_by_acc[acc_id] = self.invest_by_acc.get(acc_id, 0) + int(amount) * (1 if into else -1)
+        self.invest_net = sum(self.invest_by_acc.values())
+        # per piggy bank (the emergency fund is one): set aside − taken out
+        self.goals_by_piggy: dict[int, int] = {
+            pid: int(amount)
+            for pid, amount in db.execute(
+                select(PiggyEvent.piggy_id, func.sum(PiggyEvent.amount))
+                .where(PiggyEvent.date >= start, PiggyEvent.date < end)
+                .group_by(PiggyEvent.piggy_id)
             )
-            or 0
-        )
-        self.invest_net = invest_in - invest_out
-        self.to_goals = int(
-            db.scalar(
-                select(func.coalesce(func.sum(PiggyEvent.amount), 0)).where(
-                    PiggyEvent.date >= start, PiggyEvent.date < end
-                )
-            )
-            or 0
-        )
+        }
+        self.to_goals = sum(self.goals_by_piggy.values())
 
 
 def _period(month: str | None, today: date) -> tuple[str, str, date, date, int]:
@@ -166,6 +178,19 @@ def _period(month: str | None, today: date) -> tuple[str, str, date, date, int]:
     except ValueError:
         raise bad("month must look like YYYY-MM, or avg3") from None
     return label, f"{start:%B %Y}", start, end, 1
+
+
+def counts(s: SavingsSettings, cid: int | None) -> bool:
+    """Is money in this income category part of the income the shares are of?"""
+    if s.basis == "fixed":
+        return False
+    if s.basis == "fixed_plus" or s.income_from == "chosen":
+        return cid in s.income_categories
+    return True
+
+
+def counted_income(w: Window, s: SavingsSettings) -> int:
+    return sum(a for cid, a in w.income_by_cat.items() if counts(s, cid))
 
 
 def _share(amount: int, income: int, target_pct: int | None) -> Share:
@@ -188,22 +213,43 @@ def compute(db: Session, month: str | None = None, today: date | None = None) ->
 
     # the income the shares are of
     income = per(w.income)
+    typed = (s.fixed_income or 0) if s.basis in ("fixed", "fixed_plus") else None
     if s.basis == "fixed":
-        income_used = s.fixed_income or 0
+        income_used = typed or 0
+    elif s.basis == "fixed_plus":
+        income_used = (typed or 0) + per(counted_income(w, s))  # salary as typed + this month's dividends …
     elif s.basis == "avg3" and months == 1:
         # the viewed month and the 2 before it; for this month (not over yet) the 3 complete months before
         this_month = today.replace(day=1)
         a_end = add_months(start, 1, 1) if start < this_month else this_month
         a_start = add_months(a_end, -3, 1)
-        income_used = round(Window(db, a_start, a_end).income / 3)
+        income_used = round(counted_income(Window(db, a_start, a_end), s) / 3)
     else:
-        income_used = income
+        income_used = per(counted_income(w, s))
 
     cats = {c.id: c for c in db.scalars(select(Category))}
     invest_ids = investment_category_ids(db)
 
     # the 3 months before: to say which categories grew
     before = Window(db, add_months(start, -3, 1), start)
+
+    income_lines = []
+    for cid in set(w.income_by_cat) | set(before.income_by_cat) | set(s.income_categories):
+        c = cats.get(cid) if cid is not None else None
+        if cid is not None and c is None:
+            continue  # a chosen category that was deleted
+        income_lines.append(
+            IncomeLine(
+                category_id=cid,
+                name=c.name if c else "Uncategorised",
+                icon=c.icon if c else "circle-help",
+                color=c.color if c else "slate",
+                amount=per(w.income_by_cat.get(cid, 0)),
+                before=round(before.income_by_cat.get(cid, 0) / 3),
+                counted=counts(s, cid),
+            )
+        )
+    income_lines.sort(key=lambda x: (-x.amount, -x.before, x.name))
 
     def line(cid: int | None, amount: int) -> Line:
         c = cats.get(cid) if cid is not None else None
@@ -218,11 +264,13 @@ def compute(db: Session, month: str | None = None, today: date | None = None) ->
 
     needs_lines: list[Line] = []
     wants_lines: list[Line] = []
+    savings_lines: list[Line] = []
     invest_spend = 0
     for cid, amount in w.by_cat.items():
         c = cats.get(cid) if cid is not None else None
         if cid in invest_ids:
             invest_spend += amount
+            savings_lines.append(line(cid, amount).model_copy(update={"kind": "investment"}))
         elif c is not None and c.essential:
             needs_lines.append(line(cid, amount))
         else:
@@ -243,6 +291,48 @@ def compute(db: Session, month: str | None = None, today: date | None = None) ->
     to_goals = per(w.to_goals)
     split = SavingsSplit(to_investments=to_inv, to_goals=to_goals, left_in_bank=saved - to_inv - to_goals)
 
+    # where the savings went, line by line: each investment, each piggy bank, then what stayed in the bank
+    accounts = dict(db.execute(select(Account.id, Account.name).where(Account.id.in_(w.invest_by_acc))).all())
+    for acc_id, amount in w.invest_by_acc.items():
+        if amount:
+            savings_lines.append(
+                Line(
+                    category_id=None,
+                    kind="investment",
+                    ref_id=acc_id,
+                    name=accounts.get(acc_id, "Investment"),
+                    icon="trending-up",
+                    color="mint",
+                    amount=per(amount),
+                )  # fmt: skip
+            )
+    piggies = dict(db.execute(select(PiggyBank.id, PiggyBank.name).where(PiggyBank.id.in_(w.goals_by_piggy))).all())
+    for pid, amount in w.goals_by_piggy.items():
+        if amount:
+            savings_lines.append(
+                Line(
+                    category_id=None,
+                    kind="goal",
+                    ref_id=pid,
+                    name=piggies.get(pid, "Piggy bank"),
+                    icon="piggy-bank",
+                    color="amber",
+                    amount=per(amount),
+                )  # fmt: skip
+            )
+    savings_lines.sort(key=lambda x: -x.amount)
+    if split.left_in_bank:
+        savings_lines.append(
+            Line(
+                category_id=None,
+                kind="bank",
+                name="Left in the bank" if split.left_in_bank > 0 else "Taken from what you had",
+                icon="landmark",
+                color="slate",
+                amount=split.left_in_bank,
+            )  # fmt: skip
+        )
+
     combined = s.needs is None
     out = SavingsPlanOut(
         settings=s,
@@ -253,6 +343,8 @@ def compute(db: Session, month: str | None = None, today: date | None = None) ->
         period_end=end.isoformat(),
         income=income,
         income_used=income_used,
+        income_typed=typed,
+        income_lines=income_lines,
         needs=_share(needs, income_used, s.needs),
         wants=_share(wants, income_used, s.wants),
         spending=_share(needs + wants, income_used, 100 - s.savings),
@@ -260,6 +352,7 @@ def compute(db: Session, month: str | None = None, today: date | None = None) ->
         savings_split=split,
         needs_lines=needs_lines,
         wants_lines=wants_lines,
+        savings_lines=savings_lines,
         uncategorised=uncategorised,
         emi_monthly=monthly_emis(db),
         suggestions=[],

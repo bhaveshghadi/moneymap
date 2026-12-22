@@ -117,6 +117,46 @@ def test_card_statement_end_to_end(client):
     assert (nov["official"], nov["total_due"], nov["min_due"], nov["due_date"]) == (True, 1_304_000, 65_200, "2026-12-02")
 
 
+def _import_card_statement(client):
+    """The statement above, imported, with one payment you had recorded yourself before."""
+    bank, card = _bank(client), _card(client)
+    cred = spend(client, bank, 1_650_000, payee="CRED Club", desc="UPI/CRED Club/cred@axisb/payment", date="2026-10-27")
+    att = add_email(CARD_LINES, mid="card1", sender="HDFC Bank <alerts@hdfcbank.net>")
+    d = client.post("/api/statements", json={"attachment_id": att, "password": "test-pdf-pass"}).json()
+    for r in d["rows"]:
+        if r["status"] == "needs_category":
+            client.patch(f"/api/statements/{d['id']}/rows/{r['id']}", json={"leave_uncategorised": True})
+    res = client.post(f"/api/statements/{d['id']}/import").json()
+    assert res["imported"] == 7
+    return bank, card, cred, res["statement"], att
+
+
+def test_remove_only_the_imported_statement(client):
+    _, card, _, st, _ = _import_card_statement(client)
+    assert (st["made_transactions"], st["linked_transactions"]) == (6, 1)
+    assert client.delete(f"/api/statements/{st['id']}").status_code == 204
+    assert client.get("/api/statements").json() == []
+    assert client.get("/api/transactions").json()["total"] == 7
+    c = client.get(f"/api/cards/{card['id']}").json()
+    assert c["owed"] == 1_304_000 and not any(x["official"] for x in c["cycles"])
+    assert client.get("/api/inbox/card1").json()["status"] == "handled"
+    assert client.delete(f"/api/statements/{st['id']}").status_code == 404
+
+
+def test_remove_a_statement_with_its_transactions(client):
+    bank, card, cred, st, att = _import_card_statement(client)
+    mine = spend(client, bank, 5_000, payee="Tea", desc="Tea", date="2026-11-01")
+    assert client.delete(f"/api/statements/{st['id']}", params={"transactions": True}).status_code == 204
+    # what it added is gone; your own entries stay (the bank expense is still the card's payment)
+    left = {t["id"]: t["type"] for t in client.get("/api/transactions").json()["items"]}
+    assert left == {cred["id"]: "transfer", mine["id"]: "withdrawal"}
+    assert client.get("/api/inbox/card1").json()["status"] == "new"
+    # and it can be imported again, without doubling that payment
+    d = client.post("/api/statements", json={"attachment_id": att, "password": "test-pdf-pass"}).json()
+    assert d["id"] and _rows(d)["PAYMENT"]["status"] == "duplicate"
+    assert d["status"] == "draft" and d["made_transactions"] == 0
+
+
 def test_payment_already_imported_is_a_duplicate(client):
     bank = _bank(client)
     card = _card(client)

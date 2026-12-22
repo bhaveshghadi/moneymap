@@ -17,6 +17,7 @@ import { DrawerHead } from '../shared/DrawerHead';
 import { useTxn } from '../contexts/TxnCtx';
 import type { Txn } from '../lib/types';
 import { CategoryOptions, kindFor } from '../shared/CategoryOptions';
+import { RemoveStatement } from '../shared/RemoveStatement';
 import { BackToSetup } from '../shared/BackToSetup';
 import { PageHelp } from '../shared/PageHelp';
 
@@ -53,7 +54,7 @@ export function StatementReviewPage({ id }: { id: number }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; link?: boolean } | null>(null);
   const [editing, setEditing] = useState<StatementRow | null>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [pdfPassword, setPdfPassword] = useState('');
   const [rememberPw, setRememberPw] = useState(false);
   const [showReread, setShowReread] = useState(false);
@@ -182,13 +183,6 @@ export function StatementReviewPage({ id }: { id: number }) {
     }
   };
 
-  const discard = async () => {
-    if (!confirmDiscard) return setConfirmDiscard(true);
-    await api(`/statements/${id}`, { method: 'DELETE' });
-    bump();
-    router.push('/statements');
-  };
-
   if (error) return <div className="content-wrap"><div className="card"><ErrorState message={error} onRetry={reload} /></div></div>;
   if (!st) return <div className="content-wrap"><Skeleton variant="block" height={80} /><div style={{ height: 16 }} /><Skeleton variant="row" count={8} /></div>;
 
@@ -203,6 +197,7 @@ export function StatementReviewPage({ id }: { id: number }) {
   return (
     <div className="content-wrap fade-in" style={{ maxWidth: 1180 }}>
       <BackToSetup step="statements" />
+      {removing && <RemoveStatement st={st} onClose={() => setRemoving(false)} onRemoved={() => router.push('/statements')} />}
       <div className="page-head">
         <div style={{ minWidth: 0 }}>
           <h1>Review statement <PageHelp id="statement-review" /></h1>
@@ -224,11 +219,9 @@ export function StatementReviewPage({ id }: { id: number }) {
               Read PDF again
             </Button>
           )}
-          {st.status === 'draft' && (
-            <Button variant={confirmDiscard ? 'primary' : 'ghost'} className={confirmDiscard ? 'btn-danger' : ''} icon="trash-2" onClick={discard}>
-              {confirmDiscard ? 'Confirm discard' : 'Discard'}
-            </Button>
-          )}
+          <Button variant="ghost" icon="trash-2" onClick={() => setRemoving(true)}>
+            {st.imported_at ? 'Remove' : 'Discard'}
+          </Button>
           {draft && (
             <Button variant="primary" icon="download" onClick={doImport} disabled={busy || importDisabledReason !== null} title={importDisabledReason ?? undefined}>
               {busy ? 'Working…' : `Import ${toImport} transaction${toImport === 1 ? '' : 's'}`}

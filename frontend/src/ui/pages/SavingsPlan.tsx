@@ -5,7 +5,8 @@ import { api } from '../lib/api';
 import { useApi, useShell } from '../contexts/ShellCtx';
 import type {
   BudgetProposals,
-  SavingsBasis,
+  Category,
+  SavingsIncomeLine,
   SavingsLine,
   SavingsPlan,
   SavingsRule,
@@ -34,11 +35,27 @@ export const RULES: { value: SavingsRule; label: string; hint: string }[] = [
   { value: 'custom', label: 'Custom', hint: 'Your own needs / wants / savings percentages' },
 ];
 export const RULE_LABEL = Object.fromEntries(RULES.map((r) => [r.value, r.label])) as Record<SavingsRule, string>;
-const BASIS_LABEL: Record<SavingsBasis, string> = {
-  actual: 'income in the period',
-  avg3: '3-month average income',
-  fixed: 'your take-home pay',
-};
+type IncomeSource = 'all' | 'chosen' | 'fixed' | 'fixed_plus';
+
+const SOURCES: { value: IncomeSource; label: string; hint: string }[] = [
+  { value: 'all', label: 'All money in', hint: 'Everything that came in — salary, gifts, cashback, refunds' },
+  { value: 'chosen', label: 'Chosen income sources', hint: 'Only what you tick, e.g. Salary and Dividend; gifts and refunds left out' },
+  { value: 'fixed', label: 'A typed amount', hint: 'Your usual monthly take-home pay, whatever came in' },
+  { value: 'fixed_plus', label: 'Typed salary + share income', hint: 'Your monthly salary as typed, plus what came in that month from Dividend, Capital Gains …' },
+];
+
+const sourceOf = (s: SavingsSettings): IncomeSource =>
+  s.basis === 'fixed' || s.basis === 'fixed_plus' ? s.basis : s.income_from;
+
+function incomeLabel(p: SavingsPlan): string {
+  const s = p.settings;
+  const names = p.income_lines.filter((x) => x.counted).map((x) => x.name);
+  const list = names.length ? names.join(' + ') : 'nothing ticked';
+  if (s.basis === 'fixed') return 'your take-home pay';
+  if (s.basis === 'fixed_plus') return `your salary + ${list}`;
+  const what = s.income_from === 'chosen' ? list : 'all money in';
+  return s.basis === 'avg3' ? `3-month average of ${what}` : `${what} in the period`;
+}
 const COLORS = { needs: 'var(--indigo-500)', wants: 'var(--coral-400)', savings: 'var(--mint-500)' };
 
 export function SavingsPlanPage() {
@@ -107,8 +124,8 @@ function Plan({ p, onBudgets }: { p: SavingsPlan; onBudgets: () => void }) {
         <Icon name="info" size={15} />
         <span>
           {p.period_label} · shares are of <b><Money amount={rs(p.income_used)} interactive={false} /></b>
-          {per} ({BASIS_LABEL[p.settings.basis]})
-          {p.settings.basis !== 'actual' && (
+          {per} ({incomeLabel(p)})
+          {(p.settings.basis !== 'actual' || p.settings.income_from === 'chosen') && (
             <> — income in the period was <Money amount={rs(p.income)} interactive={false} />{per}</>
           )}
           .
@@ -131,6 +148,10 @@ function Plan({ p, onBudgets }: { p: SavingsPlan; onBudgets: () => void }) {
         <SplitBar p={p} />
       </div>
 
+      <div style={{ marginBottom: 16 }}>
+        <IncomeCard p={p} />
+      </div>
+
       {p.suggestions.length > 0 && (
         <div style={{ marginBottom: 16 }}>
           <SectionCard title="What to do" action={p.settings.wants !== null ? { label: 'Make budgets from this rule', onClick: onBudgets } : undefined}>
@@ -141,7 +162,7 @@ function Plan({ p, onBudgets }: { p: SavingsPlan; onBudgets: () => void }) {
         </div>
       )}
 
-      <div className="grid-2" style={{ marginBottom: 16 }}>
+      <div className="grid-3 plan-lists" style={{ marginBottom: 16 }}>
         <SectionCard title="Needs">
           <Lines lines={p.needs_lines} income={p.income_used} empty="No essential spending in this period." />
         </SectionCard>
@@ -153,19 +174,15 @@ function Plan({ p, onBudgets }: { p: SavingsPlan; onBudgets: () => void }) {
             </div>
           )}
         </SectionCard>
+        <SectionCard title="Savings">
+          <Lines lines={p.savings_lines} income={p.income_used} empty="Nothing saved in this period." />
+          <div className="muted" style={{ fontSize: 12, padding: '0 20px 14px' }}>
+            Investments: <Money amount={rs(p.savings_split.to_investments)} sign={p.savings_split.to_investments < 0} interactive={false} />
+            {' · '}piggy banks: <Money amount={rs(p.savings_split.to_goals)} sign={p.savings_split.to_goals < 0} interactive={false} />.
+            {' '}Investments are transfers into your funds and deposits (less money taken out) and “Investment” spending.
+          </div>
+        </SectionCard>
       </div>
-
-      <SectionCard title="Where the savings went" pad>
-        <div className="kv"><span className="k">Moved to investments</span><span className="v fig"><Money amount={rs(p.savings_split.to_investments)} sign={p.savings_split.to_investments < 0} /></span></div>
-        <div className="kv"><span className="k">Set aside in piggy banks / emergency fund</span><span className="v fig"><Money amount={rs(p.savings_split.to_goals)} sign={p.savings_split.to_goals < 0} /></span></div>
-        <div className="kv">
-          <span className="k">{p.savings_split.left_in_bank < 0 ? 'Taken from what you had' : 'Left in the bank'}</span>
-          <span className="v fig"><Money amount={rs(p.savings_split.left_in_bank)} sign={p.savings_split.left_in_bank < 0} /></span>
-        </div>
-        <div className="hint" style={{ marginTop: 8 }}>
-          Investments count SIPs and transfers into your funds and deposits (less money taken out), and spending in the “Investment” category.
-        </div>
-      </SectionCard>
     </>
   );
 }
@@ -228,7 +245,7 @@ function SplitBar({ p }: { p: SavingsPlan }) {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, marginBottom: 6 }}>
         <b>Your split</b>
-        {total > 100 && <span style={{ color: 'var(--red-600)' }}>Spent {Math.round(total - 100)}% more than the income</span>}
+        {total >= 100.5 && <span style={{ color: 'var(--red-600)' }}>Spent {Math.round(total - 100)}% more than the income</span>}
       </div>
       {bar(actual, Math.max(100, total))}
       <div style={{ fontSize: 12.5, margin: '12px 0 6px' }}><b>Target</b> · {RULE_LABEL[p.settings.rule]}</div>
@@ -277,6 +294,71 @@ function SuggestionRow({ s }: { s: SavingsSuggestion }) {
   );
 }
 
+function IncomeCard({ p }: { p: SavingsPlan }) {
+  const avg = p.months > 1;
+  const typed = p.income_typed;
+  const rows: SavingsIncomeLine[] = p.income_lines.filter((x) => x.amount > 0 || x.before > 0 || x.counted);
+  return (
+    <SectionCard title="Income by source">
+      {rows.length === 0 && typed === null ? (
+        <div className="muted" style={{ padding: '14px 20px', fontSize: 13 }}>No money came in.</div>
+      ) : (
+        <table className="tbl income-tbl">
+          <thead>
+            <tr>
+              <th>Source</th>
+              <th className="r">{avg ? 'A month' : 'This month'}</th>
+              <th className="r hide-sm">3 months before</th>
+              <th className="r">In the plan</th>
+            </tr>
+          </thead>
+          <tbody>
+            {typed !== null && (
+              <tr>
+                <td>
+                  <span className="nm">
+                    <CategoryGlyph icon="pencil" color="indigo" size={26} />
+                    <span>{p.settings.basis === 'fixed_plus' ? 'Salary (as typed)' : 'Take-home (as typed)'}</span>
+                  </span>
+                </td>
+                <td className="r figure"><Money amount={rs(typed)} interactive={false} /></td>
+                <td className="r hide-sm muted">—</td>
+                <td className="r"><Icon name="check" size={16} aria-label="Counted" /></td>
+              </tr>
+            )}
+            {rows.map((x) => (
+              <tr key={`${x.category_id}`} className={x.counted ? undefined : 'muted-row'}>
+                <td>
+                  <span className="nm">
+                    <CategoryGlyph icon={x.icon} color={x.color} size={26} />
+                    <span>{x.name}</span>
+                  </span>
+                </td>
+                <td className="r figure">{x.amount ? <Money amount={rs(x.amount)} interactive={false} /> : <span className="muted">—</span>}</td>
+                <td className="r figure hide-sm muted">{x.before ? <Money amount={rs(x.before)} interactive={false} /> : '—'}</td>
+                <td className="r">{x.counted ? <Icon name="check" size={16} aria-label="Counted" /> : <span className="muted" style={{ fontSize: 12 }}>left out</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td><b>Income for the plan</b></td>
+              <td className="r figure"><b><Money amount={rs(p.income_used)} interactive={false} /></b></td>
+              <td className="hide-sm" />
+              <td />
+            </tr>
+          </tfoot>
+        </table>
+      )}
+      {typed !== null && p.settings.basis === 'fixed_plus' && rows.some((x) => !x.counted && x.amount > 0 && /salary/i.test(x.name)) && (
+        <div className="muted" style={{ fontSize: 12, padding: '0 20px 14px' }}>
+          The salary that came in is left out: the typed salary stands in for it, so the plan doesn’t wait for salary day.
+        </div>
+      )}
+    </SectionCard>
+  );
+}
+
 function Lines({ lines, income, empty }: { lines: SavingsLine[]; income: number; empty: string }) {
   if (lines.length === 0) return <div className="muted" style={{ padding: '14px 20px', fontSize: 13 }}>{empty}</div>;
   return (
@@ -286,14 +368,14 @@ function Lines({ lines, income, empty }: { lines: SavingsLine[]; income: number;
           <div className="top" style={{ marginBottom: 0 }}>
             <span className="nm" style={{ minWidth: 0 }}>
               <CategoryGlyph icon={x.icon} color={x.color} size={26} />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.name}</span>
+              <span style={{ overflowWrap: 'anywhere' }}>{x.name}</span>
               {x.before !== null && x.before > 0 && x.amount > x.before * 1.2 && (
                 <span className="badge cau" title="Compared with the average of the 3 months before">Up</span>
               )}
             </span>
-            <span style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
-              <span className="fig"><Money amount={rs(x.amount)} interactive={false} /></span>
-              {income > 0 && <span className="muted"> · {Math.round((x.amount * 1000) / income) / 10}%</span>}
+            <span style={{ fontSize: 13, whiteSpace: 'nowrap', textAlign: 'right', flexShrink: 0 }}>
+              <span className="fig"><Money amount={rs(x.amount)} sign={x.amount < 0} interactive={false} /></span>
+              {income > 0 && <div className="muted" style={{ fontSize: 11.5 }}>{Math.round((x.amount * 1000) / income) / 10}%</div>}
             </span>
           </div>
         </div>
@@ -319,8 +401,23 @@ function RuleBody({ settings }: { settings: SavingsSettings }) {
   const [needs, setNeeds] = useState(String(settings.needs ?? 50));
   const [wants, setWants] = useState(String(settings.wants ?? 30));
   const [savings, setSavings] = useState(String(settings.savings));
-  const [basis, setBasis] = useState<SavingsBasis>(settings.basis);
+  const [source, setSource] = useState<IncomeSource>(sourceOf(settings));
+  const [period, setPeriod] = useState<'actual' | 'avg3'>(settings.basis === 'avg3' ? 'avg3' : 'actual');
+  const [cats, setCats] = useState<number[]>(settings.income_categories);
   const [income, setIncome] = useState(settings.fixed_income ? paiseToInput(settings.fixed_income) : '');
+  const categories = useApi<Category[]>('/categories');
+  const incomeCats = (categories.data ?? []).filter((c) => c.kind === 'income');
+  const isSalary = (id: number) => /salary/i.test(incomeCats.find((c) => c.id === id)?.name ?? '');
+
+  const pickSource = (v: IncomeSource) => {
+    setSource(v);
+    const named = (re: RegExp) => incomeCats.filter((c) => re.test(c.name)).map((c) => c.id);
+    if (v === 'chosen') setCats(cats.length ? [...new Set([...cats, ...named(/salary/i)])] : named(/salary|dividend|capital gain/i));
+    if (v === 'fixed_plus') {
+      const left = cats.filter((id) => !isSalary(id));
+      setCats(left.length ? left : named(/dividend|capital gain/i));
+    }
+  };
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const sum = Number(needs || 0) + Number(wants || 0) + Number(savings || 0);
@@ -328,15 +425,26 @@ function RuleBody({ settings }: { settings: SavingsSettings }) {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    const body: Record<string, unknown> = { rule, basis };
+    const basis = source === 'fixed' || source === 'fixed_plus' ? source : period;
+    const body: Record<string, unknown> = {
+      rule,
+      basis,
+      income_from: source === 'chosen' ? 'chosen' : 'all',
+      income_categories: cats.filter((id) => incomeCats.some((c) => c.id === id)),
+    };
     if (rule === 'custom') {
       if (sum !== 100) return setError('Needs, wants and savings must add up to 100%.');
       Object.assign(body, { needs: Number(needs), wants: Number(wants), savings: Number(savings) });
     }
-    if (basis === 'fixed') {
+    if (source === 'fixed' || source === 'fixed_plus') {
       const p = toPaise(income);
-      if (p === null || p <= 0) return setError('Enter your monthly take-home pay.');
+      if (p === null || p <= 0) return setError(source === 'fixed' ? 'Enter your monthly take-home pay.' : 'Enter your monthly salary.');
       body.fixed_income = p;
+    } else if (settings.fixed_income) {
+      body.fixed_income = settings.fixed_income; // kept for next time
+    }
+    if ((source === 'chosen' || source === 'fixed_plus') && (body.income_categories as number[]).length === 0) {
+      return setError(source === 'chosen' ? 'Tick at least one income source.' : 'Tick the income to add on top, e.g. Dividend.');
     }
     setSaving(true);
     try {
@@ -389,26 +497,61 @@ function RuleBody({ settings }: { settings: SavingsSettings }) {
         )}
         <div className="field">
           <label>Income the shares are of</label>
-          <SegmentedControl
-            aria-label="Income basis"
-            value={basis}
-            onChange={(v) => setBasis(v as SavingsBasis)}
-            options={[
-              { value: 'actual', label: 'That month' },
-              { value: 'avg3', label: '3-month average' },
-              { value: 'fixed', label: 'Fixed take-home' },
-            ]}
-          />
-          <div className="hint">
-            {basis === 'actual' && 'The income that came in during the month you look at.'}
-            {basis === 'avg3' && 'Smooths out a bonus or a month without salary.'}
-            {basis === 'fixed' && 'For irregular income: your usual monthly take-home pay.'}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {SOURCES.map((r) => (
+              <label key={r.value} className={`ls-event ${source === r.value ? 'on' : ''}`} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input type="radio" name="income-source" checked={source === r.value} onChange={() => pickSource(r.value)} style={{ marginTop: 3 }} />
+                <span>
+                  <b>{r.label}</b>
+                  <div className="muted" style={{ fontSize: 12.5 }}>{r.hint}</div>
+                </span>
+              </label>
+            ))}
           </div>
         </div>
-        {basis === 'fixed' && (
+        {(source === 'fixed' || source === 'fixed_plus') && (
           <div className="field">
-            <label htmlFor="sp-income">Monthly take-home (₹)</label>
+            <label htmlFor="sp-income">{source === 'fixed' ? 'Monthly take-home (₹)' : 'Monthly salary (₹)'}</label>
             <input id="sp-income" className="inp" inputMode="decimal" value={income} onChange={(e) => setIncome(e.target.value)} placeholder="0.00" />
+          </div>
+        )}
+        {(source === 'chosen' || source === 'fixed_plus') && (
+          <div className="field">
+            <label>{source === 'chosen' ? 'Income sources that count' : 'Added on top, as it comes in'}</label>
+            <div className="budget-cats">
+              {incomeCats.map((c) => (
+                <label key={c.id} className={`chip ${cats.includes(c.id) ? 'on' : ''}`}>
+                  <input
+                    type="checkbox"
+                    hidden
+                    checked={cats.includes(c.id)}
+                    onChange={(e) => setCats((xs) => (e.target.checked ? [...xs, c.id] : xs.filter((x) => x !== c.id)))}
+                  />
+                  {c.name}
+                </label>
+              ))}
+              {categories.data && incomeCats.length === 0 && <span className="muted">No income categories yet.</span>}
+            </div>
+            {source === 'fixed_plus' && cats.some(isSalary) && (
+              <div className="hint" style={{ color: 'var(--red-600)' }}>Salary is typed above — untick it here or it counts twice.</div>
+            )}
+          </div>
+        )}
+        {(source === 'all' || source === 'chosen') && (
+          <div className="field">
+            <label>Which months</label>
+            <SegmentedControl
+              aria-label="Income period"
+              value={period}
+              onChange={(v) => setPeriod(v as 'actual' | 'avg3')}
+              options={[
+                { value: 'actual', label: 'That month' },
+                { value: 'avg3', label: '3-month average' },
+              ]}
+            />
+            <div className="hint">
+              {period === 'actual' ? 'What came in during the month you look at.' : 'Smooths out a bonus or a month without salary.'}
+            </div>
           </div>
         )}
       </div>

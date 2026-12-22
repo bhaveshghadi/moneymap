@@ -6,10 +6,10 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ...db import get_db
-from ..accounts.models import BALANCE_TYPES, Account, AccountType
 from ..auth.security import current_user
 from ..transactions.models import Transaction
 from ..transactions.service import txn_out
+from .accounts import AccountFinder
 from .alerts import parse_alert
 from .fetch import attachments_dir
 from .models import GmailAttachment, GmailMessage
@@ -39,24 +39,9 @@ def _linked(db: Session, ids: list[str]) -> dict[str, int]:
     )
 
 
-def account_for_last4(db: Session, last4: str) -> int | None:
-    """The one active bank, cash or credit card account whose number (or a card's last 4 digits, its
-    own or a linked card's) ends in `last4`; None when there's none or more than one.
-    SMS alerts often give only 3 digits ("A/c XX123"), so it's "ends with", not "equals"."""
-    from ..cards.models import card_numbers
-
-    cards = card_numbers(db)
-    types = [str(t) for t in BALANCE_TYPES] + [str(AccountType.credit_card)]
-    matches = [
-        a.id
-        for a in db.scalars(select(Account).where(Account.type.in_(types), Account.active.is_(True)))
-        if (a.account_number or "").replace(" ", "").endswith(last4)
-        or any(n.endswith(last4) for n in cards.get(a.id, ()))
-    ]
-    return matches[0] if len(matches) == 1 else None
-
-
-def suggestion_for(db: Session, m: GmailMessage, guess: bool = True) -> AlertSuggestionOut | None:
+def suggestion_for(
+    db: Session, m: GmailMessage, guess: bool = True, finder: AccountFinder | None = None
+) -> AlertSuggestionOut | None:
     """Transaction pre-fill for an alert email; None for statements and other emails.
     `guess`: with no rule, the category from your past transactions or common merchants."""
     if m.attachments and m.doc_type != "transaction_alert":
@@ -64,7 +49,7 @@ def suggestion_for(db: Session, m: GmailMessage, guess: bool = True) -> AlertSug
     s = parse_alert(m.subject, m.body_text or m.snippet, m.sent_at)
     if s is None:
         return None
-    account_id = account_for_last4(db, s.account_last4) if s.account_last4 else None
+    account_id = (finder or AccountFinder(db)).by_last4(s.account_last4) if s.account_last4 else None
     from ..categories.models import Category
     from ..rules.engine import Probe, active_rules, plan_for
 
@@ -112,6 +97,7 @@ def list_inbox(
     q: str | None = Query(default=None, max_length=200),
     mailbox_id: int | None = Query(default=None),  # only the emails from this Gmail account
     source: str | None = Query(default=None, pattern="^(email|sms)$"),
+    account: str | None = Query(default=None, pattern="^(bank|card|none|[0-9]{1,9})$"),  # none = no account found
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
@@ -129,16 +115,31 @@ def list_inbox(
         query = query.where(
             or_(GmailMessage.subject.ilike(like), GmailMessage.from_addr.ilike(like), GmailMessage.snippet.ilike(like))
         )
-    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
-    rows = list(db.scalars(query.order_by(GmailMessage.sent_at.desc()).limit(limit).offset(offset)))
+    # The account is read from the text, so every item the other filters leave is looked at.
+    found_rows = list(db.scalars(query.order_by(GmailMessage.sent_at.desc())))
+    finder = AccountFinder(db)
+    found = finder.of(found_rows)
+    if account:
+        found_rows = [m for m in found_rows if finder.wanted(found[m.id], account)]
+    total = len(found_rows)
+    rows = found_rows[offset : offset + limit]
     linked = _linked(db, [m.id for m in rows])
     items = []
     for m in rows:
         item = InboxItem.model_validate(m)
         item.transaction_count = linked.get(m.id, 0)
-        item.is_alert = suggestion_for(db, m, guess=False) is not None
+        s = suggestion_for(db, m, guess=False, finder=finder)
+        item.is_alert = s is not None
+        item.accounts = [finder.ref(i) for i in sorted(found[m.id])]
+        item.unmatched_last4 = s.account_last4 if s is not None and not item.accounts else None
         items.append(item)
-    return InboxPage(items=items, total=total, counts=_counts(db))
+    return InboxPage(
+        items=items,
+        total=total,
+        counts=_counts(db),
+        accounts=finder.options(found, account),
+        no_account=sum(not ids for ids in found.values()),
+    )
 
 
 def _get(db: Session, mid: str) -> GmailMessage:

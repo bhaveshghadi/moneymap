@@ -82,6 +82,7 @@ const HELP: Record<string, Help> = {
     what: 'How your income splits into needs, wants and savings, compared with a rule like 50/30/20.',
     how: [
       'Pick the rule and the income to use with the Rule button.',
+      'The income can be all money in, chosen sources (Salary, Dividend …), a typed amount, or a typed salary plus that month’s share income — “Income by source” shows what counts.',
       'Needs are your Essential categories plus EMIs; the rest of spending is wants.',
       'Follow “What to do”, or make budgets from the rule.',
     ],
@@ -117,6 +118,7 @@ const HELP: Record<string, Help> = {
     how: [
       '“Fetch from Gmail” finds emails, shows them, and downloads only the ones you tick.',
       'Open a statement to review and import it; save an alert as a transaction, or ignore it.',
+      'Filter by bank account or card. “No account found” lists items whose number isn’t on any of yours: add the account number, or the card’s last 4 digits, to match them.',
     ],
   },
   statements: {
@@ -124,6 +126,7 @@ const HELP: Record<string, Help> = {
     how: [
       'Upload a PDF; password-protected ones ask for the password (it can be remembered).',
       'Nothing is saved until you review and import a statement.',
+      'The bin removes a statement: on its own, or with the transactions it added to undo an import.',
     ],
   },
   'statement-review': {

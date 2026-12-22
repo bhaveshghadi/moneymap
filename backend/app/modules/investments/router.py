@@ -232,7 +232,10 @@ def create_investment(body: InvestmentIn, db: Session = Depends(get_db)) -> Inve
     if inv.kind == "bond" and not inv.face_value and amount and inv.quantity:
         inv.face_value = round(amount * 1000 / inv.quantity)  # not known: the price paid for one unit
     _check(inv, amount, creating=True)
-    pay_from = bank_account(db, body.pay_from_id, "the money came from") if body.pay_from_id else None
+    # money lent can come from a credit card (you paid someone's bill with it)
+    pay_from = (
+        bank_account(db, body.pay_from_id, "the money came from", card=inv.kind == "lent") if body.pay_from_id else None
+    )
     if body.money == "bank" and amount and pay_from is None:
         raise bad("Choose the bank account the money came from.")
 
@@ -308,7 +311,7 @@ def update_investment(account_id: int, body: InvestmentPatch, db: Session = Depe
             raise HTTPException(status.HTTP_409_CONFLICT, f"An investment named '{name}' already exists")
         inv.account.name = name
     if data.get("pay_from_id"):
-        bank_account(db, data["pay_from_id"], "the money comes from")
+        bank_account(db, data["pay_from_id"], "the money comes from", card=inv.kind == "lent")
     _apply(inv, {k: v for k, v in data.items() if k not in ("name", "amount")})
     if inv.kind == "mf" and "quantity" in data:
         fund = db.get(Fund, inv.account_id)
@@ -331,7 +334,9 @@ def update_investment(account_id: int, body: InvestmentPatch, db: Session = Depe
 def add_move(account_id: int, body: MoveIn, db: Session = Depends(get_db)) -> InvestmentDetail:
     """Put money in (bank -> investment) or take it out (investment -> bank)."""
     inv = _get(db, account_id)
-    bank = bank_account(db, body.bank_id, "the money " + ("comes from" if body.direction == "in" else "goes to"))
+    money_in = body.direction == "in"
+    label = "the money " + ("comes from" if money_in else "goes to")
+    bank = bank_account(db, body.bank_id, label, card=money_in and inv.kind == "lent")
     move(db, inv, body.direction, body.amount, body.date, bank, (body.description or "").strip() or None)
     if inv.kind == "chit" and body.direction == "out" and not inv.payout_on:
         inv.payout_on, inv.payout_amount = body.date, body.amount  # the chit payout

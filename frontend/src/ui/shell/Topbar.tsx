@@ -14,7 +14,7 @@ import { Icon } from '../primitives/Icon';
 export function Topbar() {
   const { masked, setMasked } = useMask();
   const { username } = useShell();
-  const { openTxn, newTxn } = useTxn();
+  const { openTxn, quickAdd } = useTxn();
   const router = useRouter();
   const initials = username ? username.slice(0, 2).toUpperCase() : null;
 
@@ -136,7 +136,7 @@ export function Topbar() {
         )}
       </div>
       <div className="topbar-right">
-        <button className="btn btn-primary btn-sm" type="button" onClick={() => newTxn()}>
+        <button className="btn btn-primary btn-sm" type="button" onClick={() => quickAdd()}>
           <Icon name="plus" size={15} />
           Add
         </button>

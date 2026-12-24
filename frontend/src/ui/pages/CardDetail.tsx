@@ -199,7 +199,7 @@ function CycleViewer({
 
 export function CardDetailPage({ id }: { id: number }) {
   const { data, error, reload } = useApi<CardDetail>(`/cards/${id}`);
-  const { newTxn } = useTxn();
+  const { quickAdd } = useTxn();
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState<string | null>(null); // statement date of the cycle shown
   const viewerRef = useRef<HTMLDivElement | null>(null);
@@ -236,8 +236,8 @@ export function CardDetailPage({ id }: { id: number }) {
         </div>
         <div className="actions">
           <Button variant="ghost" icon="settings" onClick={() => setEditing(true)}>Edit</Button>
-          <Button variant="secondary" icon="plus" onClick={() => newTxn({ type: 'withdrawal', source_id: data.id })} disabled={!data.active}>Add spend</Button>
-          <Button variant="primary" icon="banknote" onClick={() => newTxn(payDefaults(data))} disabled={!data.active}>Pay bill</Button>
+          <Button variant="secondary" icon="plus" onClick={() => quickAdd({ type: 'withdrawal', source_id: data.id })} disabled={!data.active}>Add spend</Button>
+          <Button variant="primary" icon="banknote" onClick={() => quickAdd(payDefaults(data))} disabled={!data.active}>Pay bill</Button>
         </div>
       </div>
 

@@ -141,7 +141,7 @@ export function CategoriesPage() {
             />
           ) : (
             <div className="tbl-wrap" style={{ padding: '16px 6px 6px' }}>
-              <table className="tbl">
+              <table className="tbl tbl-list acc-list">
                 <thead>
                   <tr>
                     <th>Category</th>

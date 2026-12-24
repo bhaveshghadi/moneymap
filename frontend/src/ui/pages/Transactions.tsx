@@ -63,7 +63,7 @@ export function TransactionsPage() {
   const pathname = usePathname();
   const sp = useSearchParams();
   const { version, bump } = useShell();
-  const { openTxn, newTxn } = useTxn();
+  const { openTxn, quickAdd } = useTxn();
 
   // The URL is the filter state, so every view is deep-linkable.
   const filters = {
@@ -305,7 +305,7 @@ export function TransactionsPage() {
             variant="primary"
             icon="plus"
             onClick={() =>
-              newTxn(
+              quickAdd(
                 selectedAccount && ['asset', 'cash', 'credit_card'].includes(selectedAccount.type)
                   ? { source_id: selectedAccount.id }
                   : undefined,
@@ -542,7 +542,7 @@ export function TransactionsPage() {
                 icon="arrow-left-right"
                 title="No transactions yet"
                 body="Record expenses, income and transfers between your accounts."
-                action={{ label: 'Add transaction', onClick: () => newTxn() }}
+                action={{ label: 'Add transaction', onClick: () => quickAdd() }}
               />
             )
           ) : (

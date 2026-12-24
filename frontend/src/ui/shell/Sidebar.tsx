@@ -3,41 +3,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Icon } from '../primitives/Icon';
 import { useApi } from '../contexts/ShellCtx';
-
-interface NavItem {
-  href: string;
-  label: string;
-  icon: string;
-  count?: number;
-}
-
-// Each feature adds its pages here.
-const MAIN: NavItem[] = [
-  { href: '/', label: 'Overview', icon: 'layout-dashboard' },
-  { href: '/transactions', label: 'Transactions', icon: 'arrow-left-right' },
-  { href: '/accounts', label: 'Accounts', icon: 'landmark' },
-  { href: '/credit-cards', label: 'Credit cards', icon: 'credit-card' },
-  { href: '/loans', label: 'Loans', icon: 'hand-coins' },
-  { href: '/investments', label: 'Investments', icon: 'trending-up' },
-  { href: '/savings-plan', label: 'Savings plan', icon: 'chart-pie' },
-  { href: '/budgets', label: 'Budgets', icon: 'gauge' },
-  { href: '/bills', label: 'Bills', icon: 'receipt-text' },
-  { href: '/groceries', label: 'Groceries', icon: 'shopping-basket' },
-  { href: '/piggy-banks', label: 'Piggy banks', icon: 'piggy-bank' },
-];
-
-// Gmail import: fetched emails and the statements read from them (or uploaded).
-const IMPORT: NavItem[] = [
-  { href: '/inbox', label: 'Inbox', icon: 'inbox' },
-  { href: '/statements', label: 'Statements', icon: 'file-spreadsheet' },
-];
-
-const TOOLS: NavItem[] = [
-  { href: '/guide', label: 'Guide', icon: 'compass' },
-  { href: '/categories', label: 'Categories & tags', icon: 'tags' },
-  { href: '/rules', label: 'Rules', icon: 'zap' },
-  { href: '/settings', label: 'Settings', icon: 'settings' },
-];
+import { IMPORT, MAIN, TOOLS, isActive, type NavItem } from './nav';
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -46,7 +12,7 @@ export function Sidebar() {
   const imports = IMPORT.map((t) => (t.href === '/inbox' && inbox.data?.new ? { ...t, count: inbox.data.new } : t));
 
   const renderItem = (it: NavItem) => {
-    const active = it.href === '/' ? pathname === '/' : pathname === it.href || pathname.startsWith(`${it.href}/`);
+    const active = isActive(pathname, it.href);
     return (
       <Link
         key={it.href}

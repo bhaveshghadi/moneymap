@@ -16,8 +16,20 @@ export function readChoice(): ThemeChoice {
   }
 }
 
+/** The phone's status bar takes the top bar's colour (--surface in colors_and_type.css). */
+function paintBar(dark: boolean): void {
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.appendChild(meta);
+  }
+  meta.content = dark ? '#1B1E2C' : '#FFFFFF';
+}
+
 export function applyTheme(choice: ThemeChoice): void {
   const dark = choice === 'dark' || (choice === 'system' && window.matchMedia(DARK_QUERY).matches);
+  paintBar(dark);
   const root = document.documentElement;
   if (root.dataset.theme === (dark ? 'dark' : 'light')) return;
   // switch in one step: without this every input and button fades between the two colour sets
@@ -35,6 +47,7 @@ export function ThemeWatcher() {
     const mq = window.matchMedia(DARK_QUERY);
     const sync = () => applyTheme(readChoice());
     const onStorage = (e: StorageEvent) => e.key === THEME_KEY && sync();
+    sync();
     mq.addEventListener('change', sync);
     window.addEventListener('storage', onStorage);
     return () => {

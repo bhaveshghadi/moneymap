@@ -39,6 +39,13 @@ _MERCHANT = re.compile(
 )
 # SMS wordings the one above misses (tried first):
 _NAME = r"([A-Za-z](?:[A-Za-z0-9&'_*-]|\.(?=[A-Za-z0-9]))*(?:\s+(?:[A-Za-z0-9&'_*-]|\.(?=[A-Za-z0-9]))+){0,4}?)"
+# ICICI: "… for payment to RAVI KUMAR S from UPI App. UPI Ref. No.: …": the whole name, and the app when it's there
+_PAID_TO = re.compile(
+    r"\bpayment\s+to\s+(?!(?:your|the|a|an)\b)([A-Za-z0-9](?:[^.,;]|\.(?=[A-Za-z0-9])){0,79}?)"
+    r"(?:\s+from\s+((?:[A-Za-z]+\s+){0,3}?app|google\s+pay|gpay|phonepe|bhim|paytm)\b"
+    r"|(?=\s+(?:from|on|via|using|ref|refno|upi|avl|avbl)\b|[.,;]|\s*$))",
+    re.I,
+)
 _SMS_MERCHANT = [
     # ICICI: "Acct XX123 debited for Rs 250.00 on 13-Dec-26; SWIGGY credited. UPI:…"
     re.compile(r";\s*" + _NAME + r"\s+credited\b", re.I),
@@ -81,6 +88,7 @@ class AlertSuggestion:
     date: date
     merchant: str | None
     account_last4: str | None
+    via: str | None = None  # "UPI App": what it was paid from, when the message says so
     foreign_currency: str | None = None  # "USD 5.00" in the alert: the currency …
     foreign_amount: int | None = None  # … and the amount in hundredths
 
@@ -175,10 +183,14 @@ def parse_alert(subject: str | None, body: str | None, sent_at: datetime | None)
     # The first direction word wins ("debited … refund" is a debit).
     kind = "withdrawal" if debit and (not credit or debit.start() < credit.start()) else "deposit"
 
-    merchant = None
+    merchant = via = None
     vpa = None if _CARD_PAID.search(text) else _VPA.search(text)
     if vpa:
         merchant = _clean_merchant(vpa[1].replace(".", " ").replace("_", " "))
+    paid_to = _PAID_TO.search(text)
+    if paid_to:
+        merchant = merchant or _clean_merchant(paid_to[1])
+        via = paid_to[2]
     for rx in _SMS_MERCHANT if not merchant and not _CARD_PAID.search(text) else ():
         found = rx.search(text)
         merchant = _clean_merchant(found[1]) if found else None
@@ -196,6 +208,7 @@ def parse_alert(subject: str | None, body: str | None, sent_at: datetime | None)
         date=when,
         merchant=merchant,
         account_last4=find_last4(subject, body),
+        via=via,
         foreign_currency=foreign[0] if foreign else None,
         foreign_amount=foreign[1] if foreign else None,
     )

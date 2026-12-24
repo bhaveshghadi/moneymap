@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ...core.dates import add_months
+from ...core.once import my_turn
 from ..auth.models import Setting
 from ..categories.models import Category
 from ..transactions.models import Transaction, TransactionType, report_date
@@ -95,11 +96,15 @@ def ensure_groups(db: Session) -> None:
     """The starter groups, once per person (renaming or deleting them later sticks)."""
     if db.get(Setting, SEEDED) is not None:
         return
-    if db.scalar(select(func.count(GroceryGroup.id))) == 0:
-        for i, name in enumerate(STARTER_GROUPS):
-            db.add(GroceryGroup(name=name, position=i))
-    db.add(Setting(key=SEEDED, value="1"))
-    db.flush()
+    # the page sends several requests at once: the first adds them and saves, the others find them
+    with my_turn("grocery-groups"):
+        if db.get(Setting, SEEDED) is not None:
+            return
+        if db.scalar(select(func.count(GroceryGroup.id))) == 0:
+            for i, name in enumerate(STARTER_GROUPS):
+                db.add(GroceryGroup(name=name, position=i))
+        db.add(Setting(key=SEEDED, value="1"))
+        db.commit()
 
 
 def groups_out(db: Session) -> list[GroupOut]:

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -10,6 +11,7 @@ class UserOut(BaseModel):
     is_admin: bool
     disabled: bool
     must_change_password: bool  # hasn't chosen their own password yet
+    two_step: bool  # signs in with a code as well
     locked: bool  # too many wrong passwords just now
     created_at: datetime | None
     last_login_at: datetime | None
@@ -31,6 +33,7 @@ class UserPatch(BaseModel):
     display_name: str | None = Field(default=None, max_length=120)
     is_admin: bool | None = None
     disabled: bool | None = None
+    two_step: Literal[False] | None = None  # an admin can only turn it off (lost phone)
 
 
 class UserDelete(BaseModel):

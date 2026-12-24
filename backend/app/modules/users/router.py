@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from ...config import get_settings
 from ...core.users import Login, SmsKey, users_session
 from ...db import dispose_engine, user_db_path, user_root
+from ..auth import two_step
 from ..auth.security import current_user, hash_password
 from ..auth.service import prepare_user_data
 from .schemas import UserCreated, UserDelete, UserIn, UserOut, UserPatch
@@ -46,6 +47,7 @@ def _out(u: Login) -> UserOut:
         is_admin=u.is_admin,
         disabled=u.disabled,
         must_change_password=u.must_change_password,
+        two_step=bool(u.totp_secret),
         locked=bool(u.locked_until and u.locked_until > _now()),
         created_at=u.created_at,
         last_login_at=u.last_login_at,
@@ -123,6 +125,10 @@ def edit_user(uid: int, body: UserPatch, me: Login = Depends(admin)) -> UserOut:
     data = body.model_dump(exclude_unset=True)
     with users_session() as db:
         u = _get(db, uid)
+        if uid == me.id and data.get("two_step") is False:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY, "Turn off your own under Two-step sign-in (it asks for a code)."
+            )
         if uid == me.id and (data.get("disabled") or data.get("is_admin") is False):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "You can't turn off or demote yourself.")
         losing_admin = u.is_admin and (data.get("is_admin") is False or data.get("disabled"))
@@ -136,6 +142,8 @@ def edit_user(uid: int, body: UserPatch, me: Login = Depends(admin)) -> UserOut:
             u.disabled = data["disabled"]
             if u.disabled:
                 u.session_version += 1  # signed out now
+        if data.get("two_step") is False:
+            two_step.turn_off(u)
         db.commit()
     return _out(u)
 

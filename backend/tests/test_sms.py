@@ -196,6 +196,26 @@ def test_sms_wordings(text, expected):
     assert (s.type, s.amount, s.date.isoformat(), s.merchant, s.account_last4) == expected
 
 
+@pytest.mark.parametrize(
+    ("paid", "merchant", "via"),
+    [
+        ("RAVI KUMAR S from UPI App", "Ravi Kumar S", "UPI App"),
+        ("SHREE GANESH FRUIT AND VEGETABLE MART PUNE from UPI App", "Shree Ganesh Fruit And Vegetable Mart Pune", "UPI App"),
+        ("RAVI KUMAR S from Google Pay", "Ravi Kumar S", "Google Pay"),
+        ("RAVI KUMAR S", "Ravi Kumar S", None),
+        ("RAVI KUMAR S from A/c XX321", "Ravi Kumar S", None),
+    ],
+)  # fmt: skip
+def test_sms_paid_from_an_app(paid, merchant, via):
+    """The payee stays clean (rules and suggestions match on it); what it was paid from comes separately."""
+    from app.modules.gmail.alerts import parse_alert
+
+    text = (f"ICICI Bank Savings Account XX321 is debited for Rs 600.00 on 24-Dec-26 at 10:20:30 for payment to {paid}. "
+            "UPI Ref. No.: 123456789012. Call 18001234 for dispute.")  # fmt: skip
+    s = parse_alert(None, text, datetime(2026, 12, 24, 11))
+    assert (s.type, s.amount, s.merchant, s.via, s.account_last4) == ("withdrawal", 60_000, merchant, via, "321")
+
+
 def test_sms_with_only_three_digits_finds_the_account(client, bank):
     from app.db import SessionLocal
     from app.modules.gmail.accounts import AccountFinder

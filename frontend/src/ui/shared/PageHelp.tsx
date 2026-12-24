@@ -18,7 +18,7 @@ const HELP: Record<string, Help> = {
   transactions: {
     what: 'Every expense, income and transfer, from statements, Gmail alerts or added by hand.',
     how: [
-      'Add one with “Add transaction” (or + Add at the top).',
+      'Add one with “Add transaction” (or + Add at the top); “More details” has tags, budget, bill and the rest.',
       'Filter by account, category, budget, tag or dates; search the description or notes.',
       'Click a row to see or edit it; “Select” deletes several at once.',
       'Transfers between your own accounts (card bills, SIPs) are never spending.',
@@ -166,7 +166,7 @@ const HELP: Record<string, Help> = {
   },
   settings: {
     what: 'Gmail connection, appearance, password and app details.',
-    how: ['Connect Gmail (read-only) to fetch statements.', 'Choose Light, Dark or Match system.', 'Change your password.'],
+    how: ['Connect Gmail (read-only) to fetch statements.', 'Choose Light, Dark or Match system.', 'Change your password, and turn on two-step sign-in.'],
   },
 };
 

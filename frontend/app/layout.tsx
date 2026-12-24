@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Schibsted_Grotesk, Hanken_Grotesk, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
 import { THEME_BOOT, ThemeWatcher } from '@/ui/lib/theme';
@@ -12,7 +12,16 @@ const ibmPlexMono = IBM_Plex_Mono({ subsets: ['latin'], weight: '400', display: 
 export const metadata: Metadata = {
   title: 'MoneyMap',
   description: 'Self-hosted personal expense tracker.',
-  icons: { icon: '/assets/logo-icon.svg' },
+  icons: { icon: '/assets/logo-icon.svg', apple: '/icons/apple-touch-icon.png' },
+  appleWebApp: { capable: true, title: 'MoneyMap', statusBarStyle: 'default' },
+  formatDetection: { telephone: false }, // amounts and card numbers aren't phone numbers
+  robots: { index: false, follow: false },
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover', // the page handles the notch and home bar itself (env(safe-area-inset-*))
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -76,6 +76,7 @@ def suggestion_for(
         amount=s.amount,
         date=s.date,
         merchant=s.merchant,
+        via=s.via,
         account_last4=s.account_last4,
         account_id=account_id,
         category_id=cat.id if cat is not None and cat.kind == wanted else None,

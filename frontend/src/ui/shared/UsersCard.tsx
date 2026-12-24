@@ -41,7 +41,7 @@ export function UsersCard() {
       setBusy(null);
     }
   };
-  const patch = (u: ManagedUser, body: Partial<Pick<ManagedUser, 'disabled' | 'is_admin'>>) =>
+  const patch = (u: ManagedUser, body: Partial<Pick<ManagedUser, 'disabled' | 'is_admin' | 'two_step'>>) =>
     act(u, async () => {
       await api(`/users/${u.id}`, { method: 'PATCH', body });
     });
@@ -81,6 +81,9 @@ export function UsersCard() {
                     {!self && (
                       <div style={{ display: 'flex', gap: 2, flexWrap: 'wrap', margin: '6px 0 0 -8px' }}>
                         <Button variant="ghost" size="sm" icon="key-round" onClick={() => resetPassword(u)} disabled={busy === u.id}>Reset password</Button>
+                        {u.two_step && (
+                          <Button variant="ghost" size="sm" icon="smartphone" title="For someone who lost their phone and recovery codes" onClick={() => patch(u, { two_step: false })} disabled={busy === u.id}>Turn off two-step</Button>
+                        )}
                         <Button variant="ghost" size="sm" icon={u.is_admin ? 'shield-off' : 'shield'} onClick={() => patch(u, { is_admin: !u.is_admin })} disabled={busy === u.id}>
                           {u.is_admin ? 'Remove admin' : 'Make admin'}
                         </Button>

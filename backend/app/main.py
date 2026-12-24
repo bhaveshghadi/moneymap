@@ -1,9 +1,11 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from . import models  # noqa: F401  (registers every table before the routers use them)
 from .config import APP_VERSION
@@ -11,7 +13,7 @@ from .core.users import all_user_ids
 from .db import as_user
 from .modules.accounts.router import router as accounts_router
 from .modules.auth.router import router as auth_router
-from .modules.auth.security import SessionUserMiddleware
+from .modules.auth.security import SessionUserMiddleware, current_user
 from .modules.backup.router import router as backup_router
 from .modules.bills.router import router as bills_router
 from .modules.budgets.router import router as budgets_router
@@ -62,9 +64,9 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="MoneyMap API",
     version=APP_VERSION,
-    docs_url="/api/docs",
+    docs_url=None,  # the list of API functions is only for people signed in (below)
     redoc_url=None,
-    openapi_url="/api/openapi.json",
+    openapi_url=None,
     lifespan=lifespan,
 )
 
@@ -119,3 +121,13 @@ for r in (
 @app.get("/api/health", tags=["system"])
 def health() -> dict[str, str]:
     return {"status": "ok", "version": APP_VERSION}
+
+
+@app.get("/api/openapi.json", include_in_schema=False, dependencies=[Depends(current_user)])
+def openapi_schema() -> JSONResponse:
+    return JSONResponse(app.openapi())
+
+
+@app.get("/api/docs", include_in_schema=False, dependencies=[Depends(current_user)])
+def api_docs() -> HTMLResponse:
+    return get_swagger_ui_html(openapi_url="/api/openapi.json", title="MoneyMap API")

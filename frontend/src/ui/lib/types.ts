@@ -17,6 +17,7 @@ export interface ManagedUser {
   is_admin: boolean;
   disabled: boolean;
   must_change_password: boolean;
+  two_step: boolean; // signs in with a code as well
   locked: boolean;
   created_at: string | null;
   last_login_at: string | null;
@@ -583,6 +584,7 @@ export interface AlertSuggestion {
   foreign_amount: number | null; // hundredths
   date: string;
   merchant: string | null;
+  via: string | null; // "UPI App", when the message says what it was paid from
   account_last4: string | null;
   account_id: number | null;
   category_id: number | null; // from your rules

@@ -338,7 +338,7 @@ def test_alert_email_suggestion_matches_account(client, connected, fake):
     food = next(c["id"] for c in client.get("/api/categories").json() if c["name"] == "Food Delivery")
     assert s == {"type": "withdrawal", "amount": 45_000, "date": "2026-11-12", "merchant": "Swiggy",
                  "account_last4": "1234", "account_id": hdfc["id"], "category_id": food, "payee": None, "rule": None,
-                 "foreign_currency": None, "foreign_amount": None}
+                 "foreign_currency": None, "foreign_amount": None, "via": None}
     assert client.get("/api/inbox/m1").json()["suggestion"] is None  # statement email: for statement import
 
 

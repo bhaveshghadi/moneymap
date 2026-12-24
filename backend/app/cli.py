@@ -1,4 +1,5 @@
 """Admin CLI.  Usage:  python -m app.cli reset-password <username>
+python -m app.cli two-step-off <username>
 python -m app.cli list-users
 python -m app.cli migrate        (start-up: every person's database)"""
 
@@ -31,6 +32,21 @@ def reset_password(
         user.locked_until = None
         db.commit()
     typer.echo("Password updated.")
+
+
+@cli.command("two-step-off")
+def two_step_off(username: str) -> None:
+    """Turn off two-step sign-in for USERNAME (lost phone and no recovery codes)."""
+    from .modules.auth.two_step import turn_off
+
+    with users_session() as db:
+        user = db.scalar(select(Login).where(Login.username == username))
+        if user is None:
+            typer.echo(f"No user named {username!r}", err=True)
+            raise typer.Exit(1)
+        turn_off(user)
+        db.commit()
+    typer.echo("Two-step sign-in is off. Sign in with the password, then set it up again.")
 
 
 @cli.command("list-users")

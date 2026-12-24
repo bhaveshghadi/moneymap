@@ -31,7 +31,14 @@ def _serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(get_settings().resolved_secret_key(), salt="moneymap-session")
 
 
-def set_session(resp: Response, user: Login) -> None:
+def _over_https(request: Request) -> bool:
+    """Did the browser come over HTTPS (Tailscale / nginx say so in X-Forwarded-Proto)? The cookie is
+    then marked secure, while http://localhost:9009 on the PC keeps working."""
+    first = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return first == "https" or request.url.scheme == "https"
+
+
+def set_session(resp: Response, user: Login, request: Request) -> None:
     s = get_settings()
     token = _serializer().dumps({"uid": user.id, "v": user.session_version})
     resp.set_cookie(
@@ -40,7 +47,7 @@ def set_session(resp: Response, user: Login) -> None:
         max_age=s.session_days * 86400,
         httponly=True,
         samesite="lax",
-        secure=s.cookie_secure,
+        secure=s.cookie_secure or _over_https(request),
         path="/",
     )
 

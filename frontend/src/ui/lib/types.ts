@@ -138,6 +138,12 @@ export interface CategorySpend {
 export interface Overview {
   month: string;
   net_worth: number;
+  net_worth_before: number | null; // net worth on net_worth_since (current month only, once a day has been kept)
+  net_worth_since: string | null;
+  months: { month: string; income: number; spending: number }[]; // six months, the chosen one last
+  before: { through: string; income: number; spending: number }; // the month before, up to the same day
+  pace: number[]; // spending so far, per day of the month
+  pace_before: number[]; // the same for the whole month before
   income: number;
   spending: number;
   accounts: Account[];

@@ -1,10 +1,11 @@
 'use client';
-import { Fragment, useState, type FormEvent } from 'react';
+import { Fragment, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { api } from '../lib/api';
 import { useApi, useShell } from '../contexts/ShellCtx';
 import type { Category, CategoryKind, Tag } from '../lib/types';
 import { rs } from '../lib/format';
+import { suggestIcons } from '../lib/iconSuggest';
 import { Tabs } from '../primitives/Tabs';
 import { Button } from '../primitives/Button';
 import { Money } from '../primitives/Money';
@@ -15,68 +16,8 @@ import { Icon } from '../primitives/Icon';
 import { CategoryGlyph, PALETTE } from '../primitives/CategoryGlyph';
 import { Dialog, useDialogClose } from '../primitives/Dialog';
 import { DrawerHead } from '../shared/DrawerHead';
+import { IconPicker, SuggestedIcons } from '../shared/IconPicker';
 import { PageHelp } from '../shared/PageHelp';
-
-const ICONS = [
-  'shopping-basket',
-  'utensils',
-  'utensils-crossed',
-  'coffee',
-  'bike',
-  'car',
-  'car-taxi-front',
-  'fuel',
-  'plane',
-  'bed-double',
-  'train-front',
-  'shopping-bag',
-  'shirt',
-  'smartphone',
-  'zap',
-  'plug-zap',
-  'droplets',
-  'flame',
-  'wifi',
-  'house',
-  'key',
-  'building-2',
-  'house-plug',
-  'hand-helping',
-  'heart-pulse',
-  'pill',
-  'dumbbell',
-  'sparkles',
-  'shield-check',
-  'clapperboard',
-  'tv',
-  'gamepad-2',
-  'music',
-  'repeat',
-  'graduation-cap',
-  'book-open',
-  'baby',
-  'paw-print',
-  'users',
-  'gift',
-  'heart-handshake',
-  'landmark',
-  'scale',
-  'receipt',
-  'receipt-text',
-  'wrench',
-  'trending-up',
-  'briefcase',
-  'wallet',
-  'percent',
-  'coins',
-  'key-round',
-  'badge-percent',
-  'rotate-ccw',
-  'arrow-down-to-line',
-  'banknote',
-  'piggy-bank',
-  'circle',
-];
 
 const KIND_GROUPS: [CategoryKind, string][] = [
   ['expense', 'Expense'],
@@ -275,7 +216,11 @@ function CategoryFormBody({ cat }: { cat?: Category }) {
   const { bump } = useShell();
   const [name, setName] = useState(cat?.name ?? '');
   const [kind, setKind] = useState<CategoryKind>(cat?.kind ?? 'expense');
-  const [icon, setIcon] = useState(cat?.icon ?? 'circle');
+  // a new category's icon follows its name until you pick one yourself
+  const [picked, setPicked] = useState<string | null>(cat?.icon ?? null);
+  const suggested = useMemo(() => suggestIcons(name), [name]);
+  const icon = picked ?? suggested[0] ?? 'circle';
+  const pickIcon = (i: string) => setPicked(i);
   const [color, setColor] = useState(cat?.color ?? 'indigo');
   const [essential, setEssential] = useState(cat?.essential ?? false);
   const [error, setError] = useState<string | null>(null);
@@ -326,8 +271,9 @@ function CategoryFormBody({ cat }: { cat?: Category }) {
         )}
         <div className="field">
           <label htmlFor="cat-name">Name</label>
-          <input id="cat-name" className="inp" value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} />
+          <input id="cat-name" className="inp" value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} placeholder="e.g. Milk, Car wash, School fees" />
         </div>
+        <SuggestedIcons icons={suggested} value={icon} onPick={pickIcon} />
         <div className="field">
           <label htmlFor="cat-kind">Type</label>
           <select id="cat-kind" className="inp" value={kind} onChange={(e) => setKind(e.target.value as CategoryKind)}>
@@ -363,25 +309,7 @@ function CategoryFormBody({ cat }: { cat?: Category }) {
             ))}
           </div>
         </div>
-        <div className="field">
-          <label>Icon</label>
-          <div className="icon-grid" role="radiogroup" aria-label="Icon">
-            {ICONS.map((i) => (
-              <button
-                key={i}
-                type="button"
-                role="radio"
-                aria-checked={icon === i}
-                aria-label={i}
-                title={i}
-                className={icon === i ? 'on' : ''}
-                onClick={() => setIcon(i)}
-              >
-                <Icon name={i} size={17} />
-              </button>
-            ))}
-          </div>
-        </div>
+        <IconPicker value={icon} onPick={pickIcon} />
         {cat && cat.transaction_count > 0 && (
           <div className="note warn">
             <Icon name="info" size={15} />

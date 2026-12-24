@@ -105,7 +105,7 @@ function MonthView({ month }: { month: string }) {
         />
       </div>
 
-      <div className="card">
+      <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-head">
           <h3>Monthly list</h3>
           <span className="muted" style={{ fontSize: 13 }}>{toBuy.length ? `${toBuy.length} still to buy` : data.rows.length ? 'All bought' : ''}</span>

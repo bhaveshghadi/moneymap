@@ -33,6 +33,7 @@ from .modules.investments.router import router as investments_router
 from .modules.loans.router import router as loans_router
 from .modules.loans.statement_router import router as loan_statement_router
 from .modules.overview.router import router as overview_router
+from .modules.overview.service import start_daily_record
 from .modules.piggybanks.router import router as piggybanks_router
 from .modules.reset.router import router as reset_router
 from .modules.rules.router import router as rules_router
@@ -54,6 +55,7 @@ async def lifespan(_app: FastAPI):
     stops = [
         start_daily_updates(),  # mutual fund prices from AMFI, once a day after 9 pm
         start_auto_checks(),  # new bank emails into the Inbox, for people who switched it on
+        start_daily_record(),  # everyone's net worth, once a day
     ]
     yield
     for stop in stops:

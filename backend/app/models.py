@@ -29,6 +29,7 @@ from .modules.investments.models import (  # noqa: F401
     PropertyInstalment,
 )
 from .modules.loans.models import Loan, LoanEvent  # noqa: F401
+from .modules.overview.models import NetWorthDay  # noqa: F401
 from .modules.piggybanks.models import PiggyBank, PiggyEvent  # noqa: F401
 from .modules.rules.models import Rule  # noqa: F401
 from .modules.statements.models import StatementImport, StatementRow  # noqa: F401

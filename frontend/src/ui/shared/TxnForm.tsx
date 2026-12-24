@@ -10,7 +10,7 @@ import { SegmentedControl } from '../primitives/SegmentedControl';
 import { Icon } from '../primitives/Icon';
 import { CountsFor, isDate, shiftMonth } from './CountsFor';
 import { DrawerHead } from './DrawerHead';
-import { CategoryOptions, kindFor } from './CategoryOptions';
+import { GroupedCategoryOptions, kindFor } from './CategoryOptions';
 
 export interface TxnDefaults {
   type?: TxnType;
@@ -40,9 +40,9 @@ const TYPE_OPTIONS = [
   { value: 'transfer', label: 'Transfer' },
 ];
 
-function initial(txn?: Txn, d: TxnDefaults = {}) {
+function initial(txn?: Txn, d?: TxnDefaults) {
   if (txn) {
-    return {
+    const saved = {
       type: txn.type,
       date: txn.date,
       amount: paiseToInput(txn.amount),
@@ -65,7 +65,22 @@ function initial(txn?: Txn, d: TxnDefaults = {}) {
       autoCat: '', // the category filled in from a suggestion (not by you)
       catTouched: false,
     };
+    if (!d) return saved;
+    // "More details" while editing: what you'd already changed in the short form comes along
+    return {
+      ...saved,
+      type: d.type ?? saved.type,
+      date: d.date ?? saved.date,
+      amount: d.amount != null ? paiseToInput(d.amount) : '',
+      description: d.description ?? '',
+      sourceId: d.source_id ? String(d.source_id) : '',
+      destId: d.destination_id ? String(d.destination_id) : '',
+      categoryId: d.category_id ? String(d.category_id) : '',
+      shift: d.shift ?? 0,
+      gmailId: d.gmail_message_id ?? '',
+    };
   }
+  d ??= {};
   return {
     type: d.type ?? ('withdrawal' as TxnType),
     date: d.date ?? todayIso(),
@@ -91,7 +106,7 @@ function initial(txn?: Txn, d: TxnDefaults = {}) {
   };
 }
 
-function monthsBetween(from: string, to: string): number {
+export function monthsBetween(from: string, to: string): number {
   const [y1, m1] = from.split('-').map(Number);
   const [y2, m2] = to.split('-').map(Number);
   return (y2 - y1) * 12 + (m2 - m1);
@@ -365,7 +380,7 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
             </label>
             <select id="tx-cat" className="inp" value={f.categoryId} onChange={(e) => pickCategory(e.target.value)}>
               <option value="">Uncategorised</option>
-              <CategoryOptions categories={categories.data ?? []} kind={kindFor(f.type)} keep={f.categoryId} markEssential />
+              <GroupedCategoryOptions categories={categories.data ?? []} kind={kindFor(f.type)} keep={f.categoryId} />
             </select>
             {shownSugs.length > 0 && (
               <div className="cat-sugs" aria-label="Suggested categories">
@@ -458,9 +473,9 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
 type CatSuggestion = { category_id: number; name: string; reason: string; source: 'rule' | 'history' | 'common' };
 
 /** Saved: offer the same category for the others from this payee (no rule is made). */
-type Similar = { payee: string; ids: number[]; categoryId: number; category: string };
+export type Similar = { payee: string; ids: number[]; categoryId: number; category: string };
 
-function ApplyToOthers({ similar, onDone }: { similar: Similar; onDone: () => void }) {
+export function ApplyToOthers({ similar, onDone }: { similar: Similar; onDone: () => void }) {
   const { bump } = useShell();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

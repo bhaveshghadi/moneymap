@@ -8,10 +8,12 @@ type Help = { what: string; how: string[] };
 /** What each section is for and how to use it — shown from the ⓘ next to the page title. */
 const HELP: Record<string, Help> = {
   overview: {
-    what: 'Your money at a glance: net worth, this month’s income and spending, where it went, and what’s due soon.',
+    what: 'Your money at a glance: net worth, income and spending, where it went, and what’s due soon.',
     how: [
       'Use the arrows to look at another month.',
-      'Click a category to see its expenses, or a card / loan / bill to open it.',
+      'Tap a bar, a slice or a row to see the transactions behind it. Hover over (or touch) a chart for the exact amounts.',
+      'Spending pace compares this month, day by day, with last month.',
+      'Net worth is kept once a day from now on, so its change shows from the second day.',
       'Amounts are hidden until you press the eye at the top.',
     ],
   },
@@ -149,6 +151,7 @@ const HELP: Record<string, Help> = {
     what: 'The categories and tags your transactions are sorted into.',
     how: [
       'Mark Essential the costs you can’t avoid — they’re your needs.',
+      'Type a name and matching icons are suggested; you can also search all icons.',
       'Add, rename or recolour categories; tags label anything across categories (e.g. #trip).',
     ],
   },

@@ -16,7 +16,7 @@ import { PageHelp } from '../shared/PageHelp';
 export function GuidePage() {
   const [tab, setTab] = useState<'start' | 'how'>('start');
   return (
-    <div className="content-wrap fade-in" style={{ maxWidth: 940 }}>
+    <div className="content-wrap fade-in">
       <div className="page-head">
         <div>
           <h1>Guide <PageHelp id="guide" /></h1>

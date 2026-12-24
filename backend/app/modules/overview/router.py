@@ -4,19 +4,17 @@ from sqlalchemy.orm import Session
 
 from ...core.dates import month_bounds
 from ...db import get_db
-from ..accounts.models import BALANCE_TYPES, Account
-from ..accounts.service import account_out, account_stats
 from ..auth.security import current_user
 from ..bills.service import upcoming
 from ..budgets.service import budgets_for_month
-from ..cards.service import all_cards, card_dues
+from ..cards.service import card_dues
 from ..categories.models import Category
 from ..emergency.service import summary as emergency_summary
-from ..investments.service import summary as investment_summary
-from ..loans.service import all_loans, loan_dues
+from ..loans.service import loan_dues
 from ..transactions.models import Transaction, TransactionType, report_date
 from ..transactions.service import txn_out
 from .schemas import CategorySpend, Overview
+from .service import balances, flow, net_worth_before, record_today
 
 router = APIRouter(tags=["overview"], dependencies=[Depends(current_user)])
 
@@ -29,24 +27,10 @@ def overview(month: str | None = None, db: Session = Depends(get_db)) -> Overvie
     except ValueError:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "month must look like YYYY-MM") from None
 
-    balance_accounts = list(
-        db.scalars(
-            select(Account)
-            .where(Account.type.in_([str(t) for t in BALANCE_TYPES]), Account.active.is_(True))
-            .order_by(Account.type, func.lower(Account.name))
-        )
-    )
-    stats = account_stats(db, [a.id for a in balance_accounts])
-    accounts = [account_out(a, stats.get(a.id)) for a in balance_accounts]
+    b = balances(db)
+    f = flow(db, start, end)
 
     in_month = (report_date >= start) & (report_date < end)
-    totals = {
-        t: int(v or 0)
-        for t, v in db.execute(
-            select(Transaction.type, func.sum(Transaction.amount)).where(in_month).group_by(Transaction.type)
-        )
-    }
-
     cats = {c.id: c for c in db.scalars(select(Category))}
     by_category = []
     for cid, amount in db.execute(
@@ -66,23 +50,31 @@ def overview(month: str | None = None, db: Session = Depends(get_db)) -> Overvie
             )
         )
 
-    budgets = [b for b in budgets_for_month(db, label, active_only=True).budgets if b.limit is not None or b.spent]
-    cards_owed = sum(c.owed + c.emi_outstanding for c in all_cards(db, include_inactive=False))
+    budgets = [x for x in budgets_for_month(db, label, active_only=True).budgets if x.limit is not None or x.spent]
     is_current = label == month_bounds(None)[2]
-    loans_owed = sum(x.outstanding for x in all_loans(db, active_only=True))
-    inv = investment_summary(db)
-    recent = db.scalars(select(Transaction).order_by(Transaction.date.desc(), Transaction.id.desc()).limit(8)).unique()
+    inv = b.investments
+    before = None
+    if is_current and b.accounts:
+        before = net_worth_before(db)
+        record_today(db, b)
+    recent = db.scalars(select(Transaction).order_by(Transaction.date.desc(), Transaction.id.desc()).limit(5)).unique()
     return Overview(
         month=label,
-        net_worth=sum(a.balance for a in accounts) - cards_owed - loans_owed + inv.value,
-        cards_owed=cards_owed,
-        loans_owed=loans_owed,
+        net_worth=b.net_worth,
+        net_worth_before=before.net_worth if before else None,
+        net_worth_since=before.day if before else None,
+        cards_owed=b.cards_owed,
+        loans_owed=b.loans_owed,
         investments_value=inv.value,
         investments_invested=inv.invested,
         investments_count=inv.count,
-        income=totals.get(TransactionType.deposit.value, 0),
-        spending=totals.get(TransactionType.withdrawal.value, 0),
-        accounts=accounts,
+        income=f.months[-1].income,
+        spending=f.months[-1].spending,
+        months=f.months,
+        before=f.before,
+        pace=f.pace,
+        pace_before=f.pace_before,
+        accounts=b.accounts,
         by_category=by_category,
         recent=[txn_out(t) for t in recent],
         transaction_count=db.scalar(select(func.count(Transaction.id))) or 0,

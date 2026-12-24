@@ -54,7 +54,7 @@ a { color: inherit; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--gradient-hero); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; flex-shrink: 0; }
 
 .content { overflow-y: auto; overflow-x: hidden; padding: 28px 26px 64px; }
-.content-wrap { max-width: 980px; margin: 0 auto; }
+.content-wrap { width: 100%; } /* every page uses the whole width */
 
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
 .page-head h1 { font-family: var(--font-display); font-weight: 700; font-size: 27px; letter-spacing: -0.02em; margin: 0; }

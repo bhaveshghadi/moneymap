@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     gmail_consent_mb: int = 1000
     # Download mutual fund prices (NAVs) from AMFI once a day. Off in test containers.
     nav_update: bool = True
+    net_worth_daily: bool = True  # keep everyone's net worth once a day
     gmail_auto: bool = True  # the automatic Gmail check loop (turn off on test containers)
     # Gmail: your Google "Desktop app" OAuth client, kept out of the database. Either the downloaded JSON
     # (one line) or the id and secret. When set, Settings doesn't ask for it.

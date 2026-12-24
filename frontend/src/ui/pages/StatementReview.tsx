@@ -195,7 +195,7 @@ export function StatementReviewPage({ id }: { id: number }) {
         : null;
 
   return (
-    <div className="content-wrap fade-in" style={{ maxWidth: 1180 }}>
+    <div className="content-wrap fade-in">
       <BackToSetup step="statements" />
       {removing && <RemoveStatement st={st} onClose={() => setRemoving(false)} onRemoved={() => router.push('/statements')} />}
       <div className="page-head">

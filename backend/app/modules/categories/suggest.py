@@ -17,7 +17,7 @@ STOP = frozenset(
     """
     pvt private ltd limited llp inc corp co company india indian the and for from with via towards
     technologies technology tech services service solutions internet payment payments pay paid
-    upi neft imps rtgs ach nach ecs txn transaction transactions ref no card credit debit debited
+    app gpay phonepe bhim upi neft imps rtgs ach nach ecs txn transaction transactions ref no card credit debit debited
     credited bank account acct your has been was info purchase spent used sent received transfer trf
     com www http https inr usd online store stores retail commerc commerce international internation
     intl mumbai bangalore bengaluru banglore delhi new noida gurgaon gurugram pune chennai hyderabad

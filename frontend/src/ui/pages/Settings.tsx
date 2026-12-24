@@ -9,6 +9,7 @@ import { ResetCard } from '../shared/ResetCard';
 import { GmailCard } from '../shared/GmailCard';
 import { UsersCard } from '../shared/UsersCard';
 import { BackupCard } from '../shared/BackupCard';
+import { TwoStepCard } from '../shared/TwoStepCard';
 import { SmsCard } from '../shared/SmsCard';
 import { useTheme, type ThemeChoice } from '../lib/theme';
 import { PageHelp } from '../shared/PageHelp';
@@ -96,6 +97,7 @@ export function SettingsPage() {
         </SectionCard>
 
         <div className="stack">
+          <TwoStepCard />
           <AppearanceCard />
           <SectionCard title="About" pad>
             <div className="kv"><span className="k">App</span><span className="v">MoneyMap {health.data?.version ?? '…'}</span></div>

@@ -132,6 +132,7 @@ class AlertSuggestionOut(BaseModel):
     amount: int | None  # paise; None for a foreign payment whose rupee amount isn't in the alert
     date: Date
     merchant: str | None
+    via: str | None = None  # "UPI App", when the message says what it was paid from
     account_last4: str | None
     account_id: int | None  # your bank/cash account whose number ends with account_last4
     foreign_currency: str | None = None  # "USD 5.00" in the alert

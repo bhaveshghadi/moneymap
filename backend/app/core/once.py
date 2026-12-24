@@ -26,15 +26,20 @@ def _lock(name: str) -> threading.RLock:
         return _locks.setdefault(name, threading.RLock())  # re-entrant: one endpoint may call another
 
 
+def my_turn(name: str) -> threading.RLock:
+    """The same lock for a few lines instead of a whole endpoint: `with my_turn("…"):`."""
+    from ..db import signed_in_uid
+
+    return _lock(f"{signed_in_uid()}:{name}")  # per person: others don't wait
+
+
 def one_at_a_time(name: str) -> Callable[[Callable[P, R]], Callable[P, R]]:
     """Decorate a (sync) endpoint, under its @router line: requests with the same name run in turn."""
 
     def deco(fn: Callable[P, R]) -> Callable[P, R]:
         @functools.wraps(fn)
         def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            from ..db import signed_in_uid
-
-            with _lock(f"{signed_in_uid()}:{name}"):  # per person: others don't wait
+            with my_turn(name):
                 return fn(*args, **kwargs)
 
         return wrapper

@@ -8,6 +8,7 @@ import { api } from '../lib/api';
 import type { AuthStatus } from '../lib/types';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
+import { MobileNav } from './MobileNav';
 import { ScrollTop } from './ScrollTop';
 import { ChoosePassword } from './ChoosePassword';
 
@@ -72,6 +73,7 @@ export function WorkbenchShell({ children, bare = false }: { children: ReactNode
                 <div className="content" ref={contentRef}>
                   {children}
                 </div>
+                <MobileNav />
               </div>
             </div>
           </div>

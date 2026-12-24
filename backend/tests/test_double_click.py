@@ -1,7 +1,10 @@
 """A double / triple click on Import sends the same request several times at once: the work is
 done once. Every name and number here is made up."""
 
+import time
 from concurrent.futures import ThreadPoolExecutor
+
+from app.modules.groceries import service as groceries
 
 from .test_f15_cas_summary import SUMMARY_LINES
 from .test_statement_import import PASSWORD, icici  # noqa: F401 (fixture)
@@ -52,3 +55,20 @@ def test_cas_import_clicked_three_times(client):
     results = _at_once(lambda: client.post(f"/api/investments/cas/{cid}/import"))
     assert sorted(r.status_code for r in results) == [200, 409, 409]  # the others: "already imported"
     assert len(client.get("/api/investments").json()) == 2  # two funds, added once
+
+
+def test_groceries_first_opened(client, monkeypatch):
+    """The page asks for several things at once: the starter groups are added once, nothing fails."""
+
+    class Slow(tuple):  # long enough for the other requests to arrive while the groups are being added
+        def __iter__(self):
+            time.sleep(0.3)
+            return super().__iter__()
+
+    monkeypatch.setattr(groceries, "STARTER_GROUPS", Slow(groceries.STARTER_GROUPS))
+    paths = [f"/api/groceries/{p}" for p in ("groups", "items", "month", "report")] * 4
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(client.get, paths))
+    assert [r.status_code for r in results] == [200] * len(paths)
+    names = [g["name"] for g in client.get("/api/groceries/groups").json()]
+    assert names and len(names) == len(set(names))

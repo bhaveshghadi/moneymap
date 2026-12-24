@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { api } from '@/ui/lib/api';
+import { ApiError, api } from '@/ui/lib/api';
 import type { AuthStatus } from '@/ui/lib/types';
 import { Icon } from '@/ui/primitives/Icon';
 
@@ -11,6 +11,7 @@ export default function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [code, setCode] = useState<string | null>(null); // two-step sign-in: asked for after the password
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -28,10 +29,11 @@ export default function LoginPage() {
     if (setup && password !== confirm) return setError('Passwords do not match');
     setBusy(true);
     try {
-      await api(setup ? '/auth/setup' : '/auth/login', { method: 'POST', body: { username, password } });
+      await api(setup ? '/auth/setup' : '/auth/login', { method: 'POST', body: { username, password, ...(code !== null ? { code } : {}) } });
       router.replace(setup ? '/welcome' : '/'); // a new install: the setup page first
     } catch (err) {
-      setError((err as Error).message);
+      if (err instanceof ApiError && err.code === 'code_required') setCode('');
+      else setError((err as Error).message);
       setBusy(false);
     }
   };
@@ -49,9 +51,21 @@ export default function LoginPage() {
         <p className="lead">
           {setup
             ? 'Create the admin login. You can add other people later in Settings → Users; each person sees only their own money.'
-            : 'Sign in to your self-hosted expense tracker.'}
+            : code !== null
+              ? 'Enter the 6-digit code from your authenticator app. Lost your phone? Use one of your recovery codes.'
+              : 'Sign in to your self-hosted expense tracker.'}
         </p>
         {error && <div className="form-error" role="alert">{error}</div>}
+        {code !== null ? (
+          <div className="field">
+            <label htmlFor="otp">Code</label>
+            <input id="otp" className="inp" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} maxLength={32} value={code} onChange={(e) => setCode(e.target.value)} required autoFocus />
+            <button type="button" className="link-btn" style={{ fontSize: 13, marginTop: 10 }} onClick={() => { setCode(null); setPassword(''); setError(null); }}>
+              Use a different login
+            </button>
+          </div>
+        ) : (
+          <>
         <div className="field">
           <label htmlFor="u">Username</label>
           <input id="u" className="inp" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus />
@@ -70,6 +84,8 @@ export default function LoginPage() {
           />
           {setup && <div className="hint">At least 8 characters.</div>}
         </div>
+          </>
+        )}
         {setup && (
           <div className="field">
             <label htmlFor="c">Confirm password</label>

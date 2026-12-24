@@ -50,7 +50,7 @@ export function StatementsPage() {
           />
         ) : (
           <div className="tbl-wrap" style={{ padding: '16px 6px 6px' }}>
-            <table className="tbl">
+            <table className="tbl tbl-list st-list">
               <thead>
                 <tr>
                   <th>Statement</th>

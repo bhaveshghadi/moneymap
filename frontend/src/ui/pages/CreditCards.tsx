@@ -37,7 +37,7 @@ export function payDefaults(c: Card) {
 
 export function CreditCardsPage() {
   const { data, error, reload } = useApi<Card[]>('/cards');
-  const { newTxn } = useTxn();
+  const { quickAdd } = useTxn();
   const [adding, setAdding] = useState(false);
   const active = (data ?? []).filter((c) => c.active);
   const owed = active.reduce((s, c) => s + c.owed, 0);
@@ -157,8 +157,8 @@ export function CreditCardsPage() {
                   </span>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <Button variant="secondary" size="sm" icon="banknote" onClick={() => newTxn(payDefaults(c))} disabled={!c.active}>Pay</Button>
-                  <Button variant="ghost" size="sm" icon="plus" onClick={() => newTxn({ type: 'withdrawal', source_id: c.id })} disabled={!c.active}>Add spend</Button>
+                  <Button variant="secondary" size="sm" icon="banknote" onClick={() => quickAdd(payDefaults(c))} disabled={!c.active}>Pay</Button>
+                  <Button variant="ghost" size="sm" icon="plus" onClick={() => quickAdd({ type: 'withdrawal', source_id: c.id })} disabled={!c.active}>Add spend</Button>
                   <span className="spacer" style={{ flex: 1 }} />
                   <Link href={`/credit-cards/${c.id}`} className="btn btn-ghost btn-sm" style={{ textDecoration: 'none' }}>Details</Link>
                 </div>

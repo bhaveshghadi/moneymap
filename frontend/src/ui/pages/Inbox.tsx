@@ -389,7 +389,7 @@ function EmailBody({ id }: { id: string }) {
       }
     }
   };
-  const { newTxn, openTxn } = useTxn();
+  const { quickAdd, openTxn } = useTxn();
   const { data: m, error, reload } = useApi<InboxDetail>(`/inbox/${encodeURIComponent(id)}`);
   const accounts = useApi<Account[]>('/accounts?type=asset&type=cash&type=credit_card');
   const [busy, setBusy] = useState(false);
@@ -419,7 +419,7 @@ function EmailBody({ id }: { id: string }) {
         date: s.date,
         amount: s.amount ?? undefined, // a foreign payment: you add the rupees charged
         ...(s.foreign_currency && s.foreign_amount ? { foreign_currency: s.foreign_currency, foreign_amount: s.foreign_amount } : {}),
-        description: (s.merchant ?? m.subject ?? '').slice(0, 255),
+        description: (s.merchant ? `${s.merchant}${s.via ? ` from ${s.via}` : ''}` : m.subject ?? '').slice(0, 255),
         ...(s.type === 'withdrawal'
           ? { source_id: s.account_id ?? undefined, destination_name: name }
           : { source_name: name, destination_id: s.account_id ?? undefined }),
@@ -438,7 +438,7 @@ function EmailBody({ id }: { id: string }) {
     }
     close();
     // Wait for this drawer's exit animation before opening the form drawer.
-    setTimeout(() => newTxn(defaults), 260);
+    setTimeout(() => quickAdd(defaults), 260);
   };
 
   if (error) return <><DrawerHead title="Email" /><div className="drawer-body"><ErrorState message={error} onRetry={reload} /></div></>;
@@ -462,7 +462,7 @@ function EmailBody({ id }: { id: string }) {
             <div className="sb-section" style={{ padding: '0 0 6px' }}>Transaction alert — read from this {isSms ? 'SMS' : 'email'}</div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 600 }}>
-                {s.type === 'withdrawal' ? 'Expense' : 'Income'} · {s.merchant ?? 'Unknown payee'}
+                {s.type === 'withdrawal' ? 'Expense' : 'Income'} · {s.merchant ?? 'Unknown payee'}{s.merchant && s.via ? ` from ${s.via}` : ''}
               </span>
               <span className="fig" style={{ fontSize: 18 }}>
                 {s.amount != null ? (

@@ -61,7 +61,7 @@ export function OverviewPage() {
     }
     router.replace('/guide');
   }, [guide.data, router]);
-  const { openTxn, newTxn } = useTxn();
+  const { openTxn, quickAdd } = useTxn();
   const range = monthRange(month);
   const inMonth = { from: range.from, to: range.to };
 
@@ -397,7 +397,7 @@ export function OverviewPage() {
 
       <SectionCard title="Recent activity" action={{ label: 'All transactions', href: '/transactions' }}>
         {data.recent.length === 0 ? (
-          <EmptyState icon="arrow-left-right" title="No transactions yet" body="Record your first expense, income or transfer." action={{ label: 'Add transaction', onClick: () => newTxn() }} />
+          <EmptyState icon="arrow-left-right" title="No transactions yet" body="Record your first expense, income or transfer." action={{ label: 'Add transaction', onClick: () => quickAdd() }} />
         ) : (
           data.recent.map((t) => <TxnRow key={t.id} t={t} onClick={() => openTxn(t)} />)
         )}

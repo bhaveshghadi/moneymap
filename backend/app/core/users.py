@@ -17,7 +17,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from ..config import get_settings
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: two-step sign-in
 
 
 class UsersBase(DeclarativeBase):
@@ -39,6 +39,11 @@ class Login(UsersBase):
     locked_until: Mapped[datetime | None] = mapped_column(DateTime)  # UTC
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime)  # UTC
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    # two-step sign-in (modules/auth/two_step.py); totp_secret set = on
+    totp_secret: Mapped[str | None] = mapped_column(String(255))  # encrypted
+    totp_pending: Mapped[str | None] = mapped_column(String(255))  # encrypted; being set up, not confirmed yet
+    totp_last_step: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # a code works once
+    totp_recovery: Mapped[str | None] = mapped_column(String(1000))  # JSON list of SHA-256 of the unused codes
 
 
 class SmsKey(UsersBase):
@@ -73,8 +78,22 @@ def users_engine() -> Engine:
             UsersBase.metadata.create_all(_engine)
             with _engine.begin() as c:
                 if c.execute(text("PRAGMA user_version")).scalar() < SCHEMA_VERSION:
+                    _upgrade(c)
                     c.execute(text(f"PRAGMA user_version = {SCHEMA_VERSION}"))
         return _engine
+
+
+def _upgrade(c) -> None:  # noqa: ANN001
+    """Columns added since this file was made (create_all only makes missing tables)."""
+    have = {row[1] for row in c.execute(text("PRAGMA table_info(login)"))}
+    for name, ddl in (
+        ("totp_secret", "VARCHAR(255)"),
+        ("totp_pending", "VARCHAR(255)"),
+        ("totp_last_step", "INTEGER NOT NULL DEFAULT 0"),
+        ("totp_recovery", "VARCHAR(1000)"),
+    ):
+        if name not in have:
+            c.execute(text(f"ALTER TABLE login ADD COLUMN {name} {ddl}"))
 
 
 def dispose_users_engine() -> None:

@@ -8,6 +8,7 @@ import { Dialog, useDialogClose } from '../primitives/Dialog';
 import { Button } from '../primitives/Button';
 import { SegmentedControl } from '../primitives/SegmentedControl';
 import { Icon } from '../primitives/Icon';
+import { CountsFor, isDate, shiftMonth } from './CountsFor';
 import { DrawerHead } from './DrawerHead';
 import { CategoryOptions, kindFor } from './CategoryOptions';
 
@@ -26,6 +27,8 @@ export interface TxnDefaults {
   budget_id?: number;
   bill_id?: number;
   notes?: string;
+  /** Months from the date's month to the one the reports count it in. */
+  shift?: number;
   /** Inbox: the email this transaction is recorded from. */
   gmail_message_id?: string;
   gmail_subject?: string;
@@ -80,7 +83,7 @@ function initial(txn?: Txn, d: TxnDefaults = {}) {
     notes: d.notes ?? '',
     gmailId: d.gmail_message_id ?? '',
     gmailSubject: d.gmail_subject ?? '',
-    shift: 0, // months from the date's month to the one the reports count it in
+    shift: d.shift ?? 0, // months from the date's month to the one the reports count it in
     fxCur: d.foreign_currency ?? '',
     fxAmt: d.foreign_amount ? paiseToInput(d.foreign_amount) : '',
     autoCat: '',
@@ -88,22 +91,10 @@ function initial(txn?: Txn, d: TxnDefaults = {}) {
   };
 }
 
-/** 'YYYY-MM-01' of the month `n` months after the date's month. */
-function shiftMonth(iso: string, n: number): string {
-  const [y, m] = iso.split('-').map(Number);
-  const i = y * 12 + (m - 1) + n;
-  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}-01`;
-}
-
 function monthsBetween(from: string, to: string): number {
   const [y1, m1] = from.split('-').map(Number);
   const [y2, m2] = to.split('-').map(Number);
   return (y2 - y1) * 12 + (m2 - m1);
-}
-
-function monthName(iso: string): string {
-  const [y, m] = iso.split('-').map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 }
 
 export function TxnForm({ txn, defaults, onClose }: { txn?: Txn; defaults?: TxnDefaults; onClose: () => void }) {
@@ -128,8 +119,7 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
   const categories = useApi<Category[]>('/categories');
   const selectedCat = (categories.data ?? []).find((c) => String(c.id) === f.categoryId);
   const tags = useApi<Tag[]>('/tags');
-  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(f.date);
-  const reportMonth = validDate ? shiftMonth(f.date, f.shift) : '';
+  const reportMonth = isDate(f.date) ? shiftMonth(f.date, f.shift) : '';
   const budgets = useApi<BudgetMonth>(`/budgets?month=${(reportMonth || todayIso()).slice(0, 7)}`);
   const bills = useApi<Bill[]>('/bills');
   // No "Paid to" field (the user's choice): a payee from the Inbox / statement or an older entry is kept as it is.
@@ -305,7 +295,7 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
           <div className="note info" style={{ marginBottom: 14 }}>
             <Icon name="mail" size={15} />
             <span style={{ flex: 1, minWidth: 0 }}>
-              {f.gmailId.startsWith('sms-') ? 'From ' : 'From email: '}<b>{f.gmailSubject || '(no subject)'}</b>
+              {f.gmailId.startsWith('sms-') ? '' : 'From email: '}<b>{f.gmailSubject || '(no subject)'}</b>
             </span>
             <button type="button" className="prov" onClick={() => setF((p) => ({ ...p, gmailId: '', gmailSubject: '' }))} title="Unlink the email">
               <Icon name="unlink" size={13} /> Unlink
@@ -352,25 +342,7 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
             <button type="button" className="link-btn" style={{ fontSize: 12.5 }} onClick={() => setShowFx(true)}>Paid in another currency?</button>
           </div>
         ))}
-        {validDate && (
-          <div className="field">
-            <label htmlFor="tx-month">
-              Counts for <span className="muted" style={{ fontWeight: 400 }}>(month in reports)</span>
-            </label>
-            <select id="tx-month" className="inp" value={f.shift} onChange={(e) => set('shift', Number(e.target.value))}>
-              {[...new Set([-1, 0, 1, f.shift])].sort((a, b) => a - b).map((n) => (
-                <option key={n} value={n}>
-                  {n === 0 ? 'Same month' : n === 1 ? 'Next month' : n === -1 ? 'Previous month' : 'Another month'} ({monthName(shiftMonth(f.date, n))})
-                </option>
-              ))}
-            </select>
-            {f.shift !== 0 && (
-              <div className="hint">
-                Overview, Budgets and Analysis count it in {monthName(reportMonth)}. Balances still use the date.
-              </div>
-            )}
-          </div>
-        )}
+        <CountsFor id="tx-month" date={f.date} shift={f.shift} onChange={(n) => set('shift', n)} />
 
         {f.type === 'withdrawal' && ownSelect(f.sourceId, (v) => set('sourceId', v), 'Paid from', 'tx-src', false, true)}
         {f.type === 'deposit' && ownSelect(f.destId, (v) => set('destId', v), 'Into account', 'tx-dst')}

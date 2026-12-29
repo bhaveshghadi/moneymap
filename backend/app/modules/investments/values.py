@@ -139,7 +139,8 @@ def _ledger(inv, entries: list[tuple[date, int]], today: date, v: Valued) -> Non
     if mature:
         v.maturity_value = inv.maturity_amount or max(0, at_maturity)
         if inv.kind == "lent":
-            v.dues.append(Due(mature, "due_back", v.value))
+            if v.value:  # nothing is due once it's all back
+                v.dues.append(Due(mature, "due_back", v.value))
         else:
             v.dues.append(Due(mature, "matures", v.maturity_value))
 

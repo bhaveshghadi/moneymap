@@ -19,6 +19,7 @@ from ..cards.service import all_cards
 from ..investments.schemas import InvestmentSummary
 from ..investments.service import summary as investment_summary
 from ..loans.service import all_loans
+from ..people.service import kept_total
 from ..transactions.models import Transaction, TransactionType, report_date
 from .models import NetWorthDay
 from .schemas import MonthBefore, MonthTotals
@@ -33,6 +34,7 @@ class Balances:
     investments: InvestmentSummary
     cards_owed: int
     loans_owed: int
+    kept: int  # other people's money in your accounts
 
     @property
     def bank_cash(self) -> int:
@@ -40,7 +42,7 @@ class Balances:
 
     @property
     def net_worth(self) -> int:
-        return self.bank_cash + self.investments.value - self.cards_owed - self.loans_owed
+        return self.bank_cash + self.investments.value - self.cards_owed - self.loans_owed - self.kept
 
 
 def balances(db: Session) -> Balances:
@@ -57,6 +59,7 @@ def balances(db: Session) -> Balances:
         investments=investment_summary(db),
         cards_owed=sum(c.owed + c.emi_outstanding for c in all_cards(db, include_inactive=False)),
         loans_owed=sum(x.outstanding for x in all_loans(db, active_only=True)),
+        kept=kept_total(db),
     )
 
 
@@ -127,6 +130,7 @@ def record_today(db: Session, b: Balances, today: date | None = None) -> None:
         "investments": b.investments.value,
         "cards_owed": b.cards_owed,
         "loans_owed": b.loans_owed,
+        "kept": b.kept,
     }
     row = db.get(NetWorthDay, day)
     if row is not None and all(getattr(row, k) == v for k, v in values.items()):

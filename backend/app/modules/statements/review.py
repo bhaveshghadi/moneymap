@@ -201,6 +201,11 @@ def find_duplicate(db: Session, row: StatementRow, account_id: int, claimed: set
     for tid in db.scalars(q.order_by(Transaction.date)):
         if tid not in claimed:
             return tid
+    if row.amount > 0:  # someone gave back more than you lent: kept as two entries, one credit at the bank
+        from ..investments.lent import split_repayment
+
+        near = timedelta(days=2)
+        return split_repayment(db, row.amount, account_id, row.date - near, row.date + near, claimed)
     return None
 
 

@@ -296,6 +296,15 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    q: 'I lent money and got more back, or someone gave me money to keep. Where does it go?',
+    a: (
+      <>
+        Both are on the <b>People</b> page. For money you lent, type the whole amount you got back: what you lent isn&apos;t income, only the
+        extra is. Money you <b>keep</b> for someone is never your income, and it&apos;s taken off your net worth until you give it back.
+      </>
+    ),
+  },
+  {
     q: 'I paid only part of a plot or flat, and it isn’t registered yet. How do I record it?',
     a: (
       <>

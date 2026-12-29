@@ -93,6 +93,13 @@ def test_items_on_an_expense_you_recorded(client, bank):
     assert client.put(f"/api/groceries/purchases/{income['id']}", json=lines).status_code == 422
 
 
+def test_purchase_shows_what_the_payment_says(client, bank):
+    t = spend(client, bank, 50_000, desc="milk, rice, onion", date="2026-12-05",
+              category_id=_cat(client, "Groceries"), notes="for the week", tags=["home"])  # fmt: skip
+    p = client.get(f"/api/groceries/purchases/{t['id']}").json()
+    assert (p["description"], p["notes"], p["tags"]) == ("milk, rice, onion", "for the week", ["home"])
+
+
 def test_month_list_needed_bought_left_and_changes(client, bank):
     rice = _item(client, "Rice", monthly_qty=10, expected_price=6_000)
     dal = _item(client, "Toor dal", group="Dals & pulses", monthly_qty=2, expected_price=15_000)

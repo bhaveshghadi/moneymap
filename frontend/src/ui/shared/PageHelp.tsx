@@ -80,6 +80,15 @@ const HELP: Record<string, Help> = {
       'For property bought in parts: the purchase, payment plan and costs are under Purchase.',
     ],
   },
+  people: {
+    what: 'Money between you and people: what you lent, and what someone gave you to keep.',
+    how: [
+      '“Lend money” records what you gave. When it comes back use “Got it back” and type the whole amount: anything beyond what you lent is counted as income, the rest isn’t.',
+      '“Keep money” is for money that isn’t yours. It’s in your account, but it’s never your income and it’s taken off your net worth.',
+      '“Give back” also covers something you paid for them out of it.',
+      'If a payment is already in Transactions, open the person and use “Choose a recorded payment” (or “Move past payments here” for money you lent).',
+    ],
+  },
   'savings-plan': {
     what: 'How your income splits into needs, wants and savings, compared with a rule like 50/30/20.',
     how: [

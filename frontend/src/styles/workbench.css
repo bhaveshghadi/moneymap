@@ -207,6 +207,10 @@ a { color: inherit; }
 .scrim.show { opacity: 1; }
 .drawer { position: fixed; top: 0; right: 0; height: 100vh; height: 100dvh; width: 540px; max-width: 92vw; background: var(--surface); box-shadow: var(--shadow-lg); z-index: 51; display: flex; flex-direction: column; transform: translateX(100%); transition: transform var(--dur-slow) var(--ease-out); }
 .drawer.show { transform: none; }
+@media (min-width: 641px) {
+  .drawer { inset: 0; margin: auto; height: fit-content; max-height: 92vh; max-height: 92dvh; border-radius: var(--radius-lg); overflow: hidden; opacity: 0; transform: translateY(14px); transition: transform var(--dur-slow) var(--ease-out), opacity var(--dur); }
+  .drawer.show { opacity: 1; transform: none; }
+}
 .drawer-head { padding: 20px 24px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .drawer-head h3 { font-family: var(--font-display); font-weight: 700; font-size: 18px; margin: 0 0 3px; letter-spacing: -0.01em; }
 .drawer-head p { margin: 0; font-size: 13px; color: var(--fg-3); }

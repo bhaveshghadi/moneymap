@@ -102,6 +102,9 @@ class PurchaseOut(BaseModel):
     account: str
     amount: int
     category: str | None
+    description: str  # what the payment says, shown while adding its items
+    notes: str | None
+    tags: list[str]
     lines: list[LineOut]
     itemised: int  # the lines added up
     other: int  # amount − itemised: delivery, items not entered (negative: a discount)

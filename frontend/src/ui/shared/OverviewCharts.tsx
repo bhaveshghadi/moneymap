@@ -290,6 +290,7 @@ export function OwnOweCard({ data }: { data: Overview }) {
   const owe: Part[] = [
     { label: 'Loans', amount: data.loans_owed, color: 'var(--viz-4)', href: '/loans' },
     { label: 'Cards', amount: Math.max(0, data.cards_owed), color: 'var(--viz-5)', href: '/credit-cards' },
+    { label: 'Kept for others', amount: data.kept, color: 'var(--viz-2)', href: '/people' },
     { label: 'Overdrawn accounts', amount: overdrawn, color: 'var(--viz-other)', href: '/accounts' },
   ].filter((p) => p.amount > 0);
   const sum = (ps: Part[]) => ps.reduce((s, p) => s + p.amount, 0);

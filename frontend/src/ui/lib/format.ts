@@ -90,6 +90,7 @@ export const ACCOUNT_TYPE_LABEL: Record<AccountType, string> = {
   emi_plan: 'Card EMI',
   loan: 'Loan',
   investment: 'Investment',
+  held: 'Kept for others',
   expense: 'Expense account',
   revenue: 'Revenue account',
 };
@@ -101,6 +102,7 @@ export const ACCOUNT_TYPE_ICON: Record<AccountType, { icon: string; color: strin
   emi_plan: { icon: 'calendar-range', color: 'purple' },
   loan: { icon: 'hand-coins', color: 'coral' },
   investment: { icon: 'trending-up', color: 'mint' },
+  held: { icon: 'handshake', color: 'indigo' },
   expense: { icon: 'shopping-cart', color: 'slate' },
   revenue: { icon: 'briefcase', color: 'mint' },
 };

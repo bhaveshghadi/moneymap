@@ -36,9 +36,10 @@ class Overview(BaseModel):
     month: str  # YYYY-MM
     net_worth_before: int | None = None  # net worth on `net_worth_since`; current month only
     net_worth_since: date | None = None  # the last day kept before this month, else the first day kept in it
-    net_worth: int  # bank + cash + investments' value today, minus what you owe on cards and loans
+    net_worth: int  # bank + cash + investments' value today, minus cards, loans and money kept for others
     cards_owed: int = 0  # outstanding on active credit cards, EMIs included
     loans_owed: int = 0  # what's left on active loans
+    kept: int = 0  # money you're keeping for other people (in your accounts, but not yours)
     investments_value: int = 0  # active investments, value today (a chit's owed instalments subtracted)
     investments_invested: int = 0
     investments_count: int = 0

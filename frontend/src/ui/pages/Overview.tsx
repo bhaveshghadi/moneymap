@@ -179,8 +179,8 @@ function Compared({ now, before, through, current }: { now: number; before: numb
 function NetWorthChange({ data }: { data: Overview }) {
   const { net_worth_before: before, net_worth_since: since } = data;
   if (before === null || since === null) {
-    const owed = data.cards_owed + data.loans_owed;
-    return owed > 0 ? <>After <Money amount={rs(owed)} interactive={false} /> owed</> : <>What you have today</>;
+    const owed = data.cards_owed + data.loans_owed + data.kept;
+    return owed > 0 ? <>After <Money amount={rs(owed)} interactive={false} /> owed{data.kept > 0 && ' or kept for others'}</> : <>What you have today</>;
   }
   const change = data.net_worth - before;
   // kept in the last days before this month = "this month"; otherwise say since when

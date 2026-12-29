@@ -114,7 +114,7 @@ export function monthsBetween(from: string, to: string): number {
 
 export function TxnForm({ txn, defaults, onClose }: { txn?: Txn; defaults?: TxnDefaults; onClose: () => void }) {
   return (
-    <Dialog onClose={onClose} label={txn ? 'Edit transaction' : 'Add transaction'} width={520}>
+    <Dialog onClose={onClose} label={txn ? 'Edit transaction' : 'Add transaction'} width={640}>
       <TxnFormBody txn={txn} defaults={defaults} />
     </Dialog>
   );
@@ -130,7 +130,7 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
   // after a category change: the others from the same payee that have a different category
   const [similar, setSimilar] = useState<Similar | null>(null);
 
-  const accounts = useApi<Account[]>('/accounts?type=asset&type=cash&type=credit_card&type=investment&type=loan&include_inactive=false');
+  const accounts = useApi<Account[]>('/accounts?type=asset&type=cash&type=credit_card&type=investment&type=loan&type=held&include_inactive=false');
   const categories = useApi<Category[]>('/categories');
   const selectedCat = (categories.data ?? []).find((c) => String(c.id) === f.categoryId);
   const tags = useApi<Tag[]>('/tags');
@@ -182,7 +182,7 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
   })();
   // Inactive accounts are hidden, except the one this transaction already uses.
   const own = accounts.data ?? [];
-  const keepOwn = txn ? [txn.source, txn.destination].filter((a) => ['asset', 'cash', 'credit_card', 'emi_plan', 'loan', 'investment'].includes(a.type) && !own.some((o) => o.id === a.id)) : [];
+  const keepOwn = txn ? [txn.source, txn.destination].filter((a) => ['asset', 'cash', 'credit_card', 'emi_plan', 'loan', 'investment', 'held'].includes(a.type) && !own.some((o) => o.id === a.id)) : [];
   const ownOptions = [...own, ...keepOwn];
 
   const submit = async (e: FormEvent) => {
@@ -260,7 +260,7 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
       <label htmlFor={id}>{label}</label>
       <select id={id} className="inp" value={value} onChange={(e) => onChange(e.target.value)} required>
         <option value="">Choose an account…</option>
-        {ownOptions.filter((a) => a.type !== 'credit_card' && a.type !== 'investment' && a.type !== 'loan').map((a) => (
+        {ownOptions.filter((a) => a.type !== 'credit_card' && a.type !== 'investment' && a.type !== 'loan' && a.type !== 'held').map((a) => (
           <option key={a.id} value={a.id}>
             {a.name}
           </option>
@@ -290,6 +290,11 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
                 {a.name}
               </option>
             ))}
+          </optgroup>
+        )}
+        {transfer && ownOptions.some((a) => a.type === 'held') && (
+          <optgroup label="Kept for others">
+            {ownOptions.filter((a) => a.type === 'held').map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </optgroup>
         )}
       </select>

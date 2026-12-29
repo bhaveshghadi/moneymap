@@ -17,3 +17,4 @@ class NetWorthDay(Base):
     investments: Mapped[int]
     cards_owed: Mapped[int]
     loans_owed: Mapped[int]
+    kept: Mapped[int] = mapped_column(default=0, server_default="0")  # kept for other people

@@ -73,6 +73,8 @@ def _resolve_side(
 def resolve_accounts(db: Session, body: TransactionIn) -> tuple[Account, Account]:
     """Check both sides for the transaction type, creating the payee account by name if needed."""
     balance = {str(x) for x in OWN_TYPES}
+    if body.type != TransactionType.transfer:
+        balance.discard(AccountType.held.value)  # someone else's money: never your spending or income
     if body.type == TransactionType.withdrawal:
         src = _resolve_side(db, body.source_id, None, balance, None, "Paid from")
         dst = _resolve_side(db, body.destination_id, body.destination_name, {"expense"}, AccountType.expense, "Paid to")

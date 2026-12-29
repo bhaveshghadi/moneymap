@@ -20,7 +20,7 @@ const SHOWN = 8;
  * The account you used last is remembered on this device. */
 export function QuickAdd({ txn, defaults, onClose, onMore }: { txn?: Txn; defaults?: TxnDefaults; onClose: () => void; onMore: (d: TxnDefaults) => void }) {
   return (
-    <Dialog onClose={onClose} label={txn ? 'Edit transaction' : 'Add transaction'} width={440}>
+    <Dialog onClose={onClose} label={txn ? 'Edit transaction' : 'Add transaction'} width={720}>
       <Body txn={txn} defaults={txn ? defaultsOf(txn) : defaults} onMore={onMore} />
     </Dialog>
   );
@@ -48,6 +48,7 @@ const GROUPS: [Account['type'], string][] = [
   ['credit_card', 'Credit cards'],
   ['loan', 'Loans'],
   ['investment', 'Investments'],
+  ['held', 'Kept for others'],
 ];
 
 function AccountOptions({ list }: { list: AccountRef[] }) {
@@ -100,7 +101,7 @@ function Body({ txn, defaults: d = {}, onMore }: { txn?: Txn; defaults?: TxnDefa
   const [similar, setSimilar] = useState<Similar | null>(null); // edited: others from this payee with another category
   const amountRef = useRef<HTMLInputElement | null>(null);
 
-  const accounts = useApi<Account[]>('/accounts?type=asset&type=cash&type=credit_card&type=investment&type=loan&include_inactive=false');
+  const accounts = useApi<Account[]>('/accounts?type=asset&type=cash&type=credit_card&type=investment&type=loan&type=held&include_inactive=false');
   const categories = useApi<Category[]>('/categories');
   const catKind = kind === 'withdrawal' ? 'expense' : 'income';
   const all = (categories.data ?? []).filter((c) => c.kind === catKind);
@@ -286,15 +287,32 @@ function Body({ txn, defaults: d = {}, onMore }: { txn?: Txn; defaults?: TxnDefa
             Paid as {d.foreign_currency} {paiseToInput(d.foreign_amount!)}.{!txn && ' Enter the rupees charged, from your card statement or bank app.'}
           </div>
         )}
-        {!transfer && (
+        <div className="quick-pair">
           <div className="field">
-            <label htmlFor="qa-cat">Category</label>
-            <select id="qa-cat" className="inp" value={categoryId} onChange={(e) => setPicked(e.target.value)}>
-              <option value="">No category</option>
-              <GroupedCategoryOptions categories={categories.data ?? []} kind={catKind} keep={categoryId} />
+            <label htmlFor="qa-acc">{kind === 'withdrawal' ? 'Paid from' : transfer ? 'From account' : 'Into account'}</label>
+            <select id="qa-acc" className="inp" value={accountId} onChange={(e) => setAccount(e.target.value)}>
+              <AccountOptions list={own} />
             </select>
+            {accounts.data && own.length === 0 && <div className="hint">No accounts yet — add one on the Accounts page first.</div>}
           </div>
-        )}
+          {transfer && (
+            <div className="field">
+              <label htmlFor="qa-to">To account</label>
+              <select id="qa-to" className="inp" value={toId} onChange={(e) => setToAccount(e.target.value)}>
+                <AccountOptions list={own} />
+              </select>
+            </div>
+          )}
+          {!transfer && (
+            <div className="field">
+              <label htmlFor="qa-cat">Category</label>
+              <select id="qa-cat" className="inp" value={categoryId} onChange={(e) => setPicked(e.target.value)}>
+                <option value="">No category</option>
+                <GroupedCategoryOptions categories={categories.data ?? []} kind={catKind} keep={categoryId} />
+              </select>
+            </div>
+          )}
+        </div>
         {offered && (
           <div className="cat-sugs" style={{ margin: '0 0 14px' }}>
             <span className="cat-sugs-label">Suggested</span>
@@ -317,32 +335,19 @@ function Body({ txn, defaults: d = {}, onMore }: { txn?: Txn; defaults?: TxnDefa
             </div>
           </div>
         ))}
-        <div className="field">
-          <label htmlFor="qa-acc">{kind === 'withdrawal' ? 'Paid from' : transfer ? 'From account' : 'Into account'}</label>
-          <select id="qa-acc" className="inp" value={accountId} onChange={(e) => setAccount(e.target.value)}>
-            <AccountOptions list={own} />
-          </select>
-          {accounts.data && own.length === 0 && <div className="hint">No accounts yet — add one on the Accounts page first.</div>}
+        <div className="quick-last">
+          <div className="quick-two">
+            <div className="field">
+              <label htmlFor="qa-note">Note <span className="muted" style={{ fontWeight: 400 }}>(optional)</span></label>
+              <input id="qa-note" className="inp" maxLength={255} placeholder={transfer ? 'e.g. To savings' : 'e.g. Tea'} value={note} onChange={(e) => setNote(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="qa-date">Date</label>
+              <input id="qa-date" type="date" className="inp" required value={date} onChange={(e) => setDate(e.target.value)} />
+            </div>
+          </div>
+          <CountsFor id="qa-month" date={date} shift={shift} onChange={setShift} />
         </div>
-        {transfer && (
-          <div className="field">
-            <label htmlFor="qa-to">To account</label>
-            <select id="qa-to" className="inp" value={toId} onChange={(e) => setToAccount(e.target.value)}>
-              <AccountOptions list={own} />
-            </select>
-          </div>
-        )}
-        <div className="quick-two">
-          <div className="field">
-            <label htmlFor="qa-note">Note <span className="muted" style={{ fontWeight: 400 }}>(optional)</span></label>
-            <input id="qa-note" className="inp" maxLength={255} placeholder={transfer ? 'e.g. To savings' : 'e.g. Tea'} value={note} onChange={(e) => setNote(e.target.value)} />
-          </div>
-          <div className="field">
-            <label htmlFor="qa-date">Date</label>
-            <input id="qa-date" type="date" className="inp" required value={date} onChange={(e) => setDate(e.target.value)} />
-          </div>
-        </div>
-        <CountsFor id="qa-month" date={date} shift={shift} onChange={setShift} />
         {hidden.length > 0 && <div className="hint">Also kept: {hidden.join(', ')}. Change {hidden.length === 1 ? 'it' : 'them'} in More details.</div>}
       </div>
       <div className="drawer-foot">

@@ -50,7 +50,8 @@ def _check_unique(db: Session, name: str, type_: str, exclude_id: int | None = N
 def create_account(body: AccountIn, db: Session = Depends(get_db)) -> AccountOut:
     if body.type in CARD_TYPES:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY, "Add cards, EMIs, loans and investments on their own pages."
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Cards, EMIs, loans, investments and money kept for others have their own pages.",
         )
     _check_unique(db, body.name, body.type)
     data = body.model_dump()

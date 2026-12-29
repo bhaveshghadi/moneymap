@@ -13,6 +13,7 @@ export const MAIN: NavItem[] = [
   { href: '/credit-cards', label: 'Credit cards', icon: 'credit-card' },
   { href: '/loans', label: 'Loans', icon: 'hand-coins' },
   { href: '/investments', label: 'Investments', icon: 'trending-up' },
+  { href: '/people', label: 'People', icon: 'handshake' },
   { href: '/savings-plan', label: 'Savings plan', icon: 'chart-pie' },
   { href: '/budgets', label: 'Budgets', icon: 'gauge' },
   { href: '/bills', label: 'Bills', icon: 'receipt-text' },

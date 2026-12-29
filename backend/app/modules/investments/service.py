@@ -8,10 +8,11 @@ from sqlalchemy.orm import Session
 
 from ..accounts.models import Account, AccountType
 from ..auth.models import Setting
-from ..transactions.models import Transaction
+from ..transactions.models import Transaction, TransactionType
 from ..transactions.schemas import TransactionIn
 from ..transactions.service import apply_body, txn_out
-from .models import FundTxn, Investment
+from .lent import extra_received, still_out
+from .models import FundTxn, Investment, LentExtra
 from .property import property_out
 from .schemas import (
     DueOut,
@@ -93,7 +94,7 @@ def _entries(inv: Investment, txns: list[Transaction]) -> list[tuple[date, int]]
     for t in txns:
         if t.destination_id == a.id:
             out.append((t.date, t.amount))
-        elif t.source_id == a.id:
+        elif t.source_id == a.id or t.type == TransactionType.deposit.value:
             out.append((t.date, -t.amount))
     return sorted(out, key=lambda x: x[0])
 
@@ -109,6 +110,13 @@ def _txns(db: Session, account_ids: list[int]) -> dict[int, list[Transaction]]:
         for side in (t.source_id, t.destination_id):
             if side in by:
                 by[side].append(t)
+    extras = (
+        select(Transaction, LentExtra.account_id)
+        .join(LentExtra, LentExtra.transaction_id == Transaction.id)
+        .where(LentExtra.account_id.in_(account_ids), Transaction.type == TransactionType.deposit.value)
+    )
+    for t, account_id in db.execute(extras).unique():
+        by[account_id].append(t)
     return by
 
 
@@ -186,6 +194,8 @@ def investment_out(
         paid_count=v.paid_count,
         total_count=v.total_count,
         owed=v.owed,
+        still_out=still_out(inv, txns) if inv.kind == "lent" else 0,
+        extra=extra_received(txns) if inv.kind == "lent" else 0,
         stale=v.stale,
         no_price=v.no_price,
         next_due=dues[0] if dues else None,
@@ -337,3 +347,26 @@ def move(
     db.add(t)
     db.flush()
     return t
+
+
+# ---------------------------------------------------------------- past payments
+
+
+def linkable_payments():
+    """Bank / cash expenses and income not tied to a loan, a card EMI or money lent."""
+    return (
+        select(Transaction)
+        .where(
+            Transaction.loan_id.is_(None),
+            Transaction.emi_id.is_(None),
+            Transaction.id.not_in(select(LentExtra.transaction_id)),
+            or_(
+                (Transaction.type == "withdrawal")
+                & Transaction.source_id.in_(select(Account.id).where(Account.type.in_(("asset", "cash")))),
+                (Transaction.type == "deposit")
+                & Transaction.destination_id.in_(select(Account.id).where(Account.type.in_(("asset", "cash")))),
+            ),
+        )
+        .order_by(Transaction.date.desc(), Transaction.id.desc())
+        .limit(5000)
+    )

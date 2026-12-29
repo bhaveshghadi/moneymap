@@ -65,6 +65,7 @@ def overview(month: str | None = None, db: Session = Depends(get_db)) -> Overvie
         net_worth_since=before.day if before else None,
         cards_owed=b.cards_owed,
         loans_owed=b.loans_owed,
+        kept=b.kept,
         investments_value=inv.value,
         investments_invested=inv.invested,
         investments_count=inv.count,

@@ -8,12 +8,14 @@ from ...db import get_db
 from ..accounts.models import Account, AccountType
 from ..auth.security import current_user
 from ..transactions.models import Transaction
+from .lent import split_extra
 from .matching import score
-from .models import Fund, Investment, PropertyCost, PropertyDeal, PropertyInstalment
+from .models import Fund, Investment, LentExtra, PropertyCost, PropertyDeal, PropertyInstalment
 from .schemas import (
     CloseIn,
     CostIn,
     DueOut,
+    ExtraIn,
     GoalIn,
     InvestmentDetail,
     InvestmentIn,
@@ -36,6 +38,7 @@ from .service import (
     detail_out,
     get_rates,
     investment_dues,
+    linkable_payments,
     move,
     rates_io,
     set_rates,
@@ -340,6 +343,8 @@ def add_move(account_id: int, body: MoveIn, db: Session = Depends(get_db)) -> In
     move(db, inv, body.direction, body.amount, body.date, bank, (body.description or "").strip() or None)
     if inv.kind == "chit" and body.direction == "out" and not inv.payout_on:
         inv.payout_on, inv.payout_amount = body.date, body.amount  # the chit payout
+    if inv.kind == "lent" and not money_in:
+        split_extra(db, inv, body.extra_category_id)
     db.commit()
     db.refresh(inv)
     return detail_out(db, inv)
@@ -378,8 +383,23 @@ def close(account_id: int, body: CloseIn, db: Session = Depends(get_db)) -> Inve
     if body.amount:
         bank = bank_account(db, body.bank_id, "the money went to")
         move(db, inv, "out", body.amount, body.date, bank, None)
+        if inv.kind == "lent":
+            split_extra(db, inv, body.extra_category_id)
     inv.closed_on = body.date
     inv.account.active = False
+    db.commit()
+    db.refresh(inv)
+    return detail_out(db, inv)
+
+
+@router.post("/{account_id}/extra", response_model=InvestmentDetail)
+def record_extra(account_id: int, body: ExtraIn, db: Session = Depends(get_db)) -> InvestmentDetail:
+    """Money lent: more came back than you lent and all of it is recorded as a repayment. Record the extra as income."""
+    inv = _get(db, account_id)
+    if inv.kind != "lent":
+        raise bad("Only money lent has extra money coming back.")
+    if not split_extra(db, inv, body.category_id):
+        raise bad("Nothing came back beyond what you lent.")
     db.commit()
     db.refresh(inv)
     return detail_out(db, inv)
@@ -398,34 +418,13 @@ def reopen(account_id: int, db: Session = Depends(get_db)) -> InvestmentDetail:
 # ---------------------------------------------------------------- past payments
 
 
-def _linkable_query():
-    """Bank / cash expenses and income not tied to a loan or card EMI."""
-    from ..accounts.models import Account as A
-
-    return (
-        select(Transaction)
-        .where(
-            Transaction.loan_id.is_(None),
-            Transaction.emi_id.is_(None),
-            or_(
-                (Transaction.type == "withdrawal")
-                & Transaction.source_id.in_(select(A.id).where(A.type.in_(("asset", "cash")))),
-                (Transaction.type == "deposit")
-                & Transaction.destination_id.in_(select(A.id).where(A.type.in_(("asset", "cash")))),
-            ),
-        )
-        .order_by(Transaction.date.desc(), Transaction.id.desc())
-        .limit(5000)
-    )
-
-
 @router.get("/{account_id}/linkable", response_model=list[Linkable])
 def linkable(account_id: int, db: Session = Depends(get_db)) -> list[Linkable]:
     """Past payments that look like money into (or back out of) this investment: its number
     or name in the description, a word for its kind, or its instalment amount."""
     inv = _get(db, account_id)
     out = []
-    for t in db.scalars(_linkable_query()).unique():
+    for t in db.scalars(linkable_payments()).unique():
         out_of_bank = t.type == "withdrawal"
         bank, other = (t.source, t.destination) if out_of_bank else (t.destination, t.source)
         text = f"{t.description} {other.name}"
@@ -455,8 +454,9 @@ def link(account_id: int, body: LinkIn, db: Session = Depends(get_db)) -> LinkOu
     """Turn past bank expenses into transfers bank -> investment (and income into
     transfers investment -> bank). They stop counting as spending / income."""
     inv = _get(db, account_id)
-    allowed = set(db.scalars(_linkable_query().with_only_columns(Transaction.id).limit(None)))
+    allowed = set(db.scalars(linkable_payments().with_only_columns(Transaction.id).limit(None)))
     put_in = 0
+    category = None  # an income payment's own category stays on the extra part
     for tid in body.ids:
         t = db.get(Transaction, tid)
         if t is None or tid not in allowed:
@@ -467,10 +467,13 @@ def link(account_id: int, body: LinkIn, db: Session = Depends(get_db)) -> LinkOu
         else:
             t.source_id = inv.account_id
             put_in -= t.amount
+            category = t.category_id or category
         t.type = "transfer"
         t.category_id = t.budget_id = t.bill_id = None
     if body.lower_opening and put_in > 0:
         inv.account.opening_balance = max(0, inv.account.opening_balance - put_in)
+    if inv.kind == "lent":
+        split_extra(db, inv, category)
     db.commit()
     db.refresh(inv)
     return LinkOut(linked=len(body.ids), investment=detail_out(db, inv))
@@ -480,8 +483,15 @@ def link(account_id: int, body: LinkIn, db: Session = Depends(get_db)) -> LinkOu
 def delete_investment(account_id: int, db: Session = Depends(get_db)) -> None:
     """Remove an investment and its money in / out entries (transfers to and from it)."""
     inv = _get(db, account_id)
+    extras = select(LentExtra.transaction_id).where(LentExtra.account_id == account_id)
     for t in db.scalars(
-        select(Transaction).where(or_(Transaction.source_id == account_id, Transaction.destination_id == account_id))
+        select(Transaction).where(
+            or_(
+                Transaction.source_id == account_id,
+                Transaction.destination_id == account_id,
+                Transaction.id.in_(extras),
+            )
+        )
     ).unique():
         db.delete(t)
     a = inv.account

@@ -34,7 +34,7 @@ type Props = {
 /** Edit many selected transactions at once: only what you change is changed. */
 export function BulkEditDialog(props: Props) {
   return (
-    <Dialog onClose={props.onClose} label="Edit selected transactions" width={480}>
+    <Dialog onClose={props.onClose} label="Edit selected transactions" width={520}>
       <Body {...props} />
     </Dialog>
   );

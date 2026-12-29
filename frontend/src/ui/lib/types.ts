@@ -24,7 +24,7 @@ export interface ManagedUser {
 }
 
 // Credit cards and loans come later as their own features.
-export type AccountType = 'asset' | 'cash' | 'credit_card' | 'emi_plan' | 'loan' | 'investment' | 'expense' | 'revenue';
+export type AccountType = 'asset' | 'cash' | 'credit_card' | 'emi_plan' | 'loan' | 'investment' | 'held' | 'expense' | 'revenue';
 export type TxnType = 'withdrawal' | 'deposit' | 'transfer';
 
 export interface AccountRef {
@@ -138,6 +138,12 @@ export interface CategorySpend {
 export interface Overview {
   month: string;
   net_worth: number;
+  net_worth_before: number | null; // net worth on net_worth_since (current month only, once a day has been kept)
+  net_worth_since: string | null;
+  months: { month: string; income: number; spending: number }[]; // six months, the chosen one last
+  before: { through: string; income: number; spending: number }; // the month before, up to the same day
+  pace: number[]; // spending so far, per day of the month
+  pace_before: number[]; // the same for the whole month before
   income: number;
   spending: number;
   accounts: Account[];
@@ -148,6 +154,7 @@ export interface Overview {
   upcoming_bills: BillDue[]; // overdue + due in the next 30 days (current month only)
   cards_owed: number; // outstanding on active credit cards (already taken off net_worth)
   loans_owed: number; // what's left on active loans (already taken off net_worth)
+  kept: number; // money kept for other people (already taken off net_worth)
   loan_dues: LoanDue[]; // next loan EMIs, overdue or in the next 30 days
   investments_value: number; // active investments, value today (already added to net_worth)
   investments_invested: number;
@@ -766,6 +773,8 @@ export interface Investment {
   paid_count: number | null;
   total_count: number | null;
   owed: number;
+  still_out: number; // money lent: not back yet (below zero: more came back, not recorded as extra)
+  extra: number; // money lent: received beyond what you lent
   stale: boolean;
   no_price: boolean;
   next_due: InvestmentDue | null;
@@ -932,6 +941,44 @@ export interface CasSummary {
 export interface InvestmentDetail extends Investment {
   moves: Txn[];
   fund_txns: FundTxn[];
+}
+
+// ---------- people: money lent, money kept for someone
+
+export interface Kept {
+  id: number; // account id
+  name: string;
+  person: string;
+  keeping: number; // still with you; below zero = you gave back more than you got
+  received: number;
+  given_back: number;
+  opening: number; // was in your balance before it was tracked
+  since: string | null;
+  return_by: string | null;
+  overdue: boolean;
+  notes: string | null;
+}
+
+export interface KeptDetail extends Kept {
+  moves: Txn[];
+}
+
+export interface KeptLinkable {
+  transaction_id: number;
+  date: string;
+  amount: number;
+  direction: 'in' | 'out';
+  description: string;
+  account: string;
+  category: string | null;
+  named: boolean; // the payment names the person
+}
+
+export interface People {
+  lent: Investment[];
+  kept: Kept[];
+  to_come_back: number;
+  keeping: number;
 }
 
 export interface MetalRates {
@@ -1333,6 +1380,9 @@ export interface GroceryPurchase {
   account: string;
   amount: number;
   category: string | null;
+  description: string;
+  notes: string | null;
+  tags: string[];
   lines: GroceryLine[];
   itemised: number;
   other: number;

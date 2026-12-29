@@ -2,12 +2,13 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { api } from '../lib/api';
 import { useApi, useShell } from '../contexts/ShellCtx';
-import type { Account, GroceryEntryUnit, GroceryGroup, GroceryItem, GroceryPurchase, GroceryUnit } from '../lib/types';
+import type { Account, GroceryEntryUnit, GroceryGroup, GroceryItem, GroceryMonth, GroceryPurchase, GroceryUnit } from '../lib/types';
 import { fmtDate, inr, paiseToInput, toPaise, todayIso } from '../lib/format';
 import { Button } from '../primitives/Button';
 import { Icon } from '../primitives/Icon';
 import { Dialog, useDialogClose } from '../primitives/Dialog';
 import { DrawerHead } from './DrawerHead';
+import { GroceryPicker, PurchaseNote } from './GroceryPicker';
 
 // ---------------------------------------------------------------- formatting
 
@@ -52,7 +53,20 @@ interface Draft {
 }
 
 let nextKey = 1;
-const blank = (): Draft => ({ key: nextKey++, name: '', qty: '', unit: 'kg', amount: '' });
+
+/** Tap an item: adds a row for it; tap again: takes the row away while nothing is filled in. */
+function toggleItem(drafts: Draft[], items: GroceryItem[], name: string): Draft[] {
+  const it = itemFor(items, name);
+  const label = it?.name ?? name.trim();
+  const had = drafts.find((d) => d.name.toLowerCase() === label.toLowerCase());
+  if (had) return had.qty || had.amount ? drafts : drafts.filter((d) => d !== had);
+  return [...drafts, { key: nextKey++, name: label, qty: '', unit: it ? FITS[it.unit][0] : 'kg', amount: '' }];
+}
+
+const addedNames = (drafts: Draft[]) => new Set(drafts.map((d) => d.name.toLowerCase()));
+
+/** Brings an error into view: the list can be longer than the pop-up. */
+const intoView = (el: HTMLDivElement | null) => el?.scrollIntoView({ block: 'nearest' });
 
 function itemFor(items: GroceryItem[], name: string): GroceryItem | undefined {
   const n = name.trim().toLowerCase();
@@ -65,10 +79,8 @@ type LineBody = { item_id?: number; name?: string; qty: number; unit: GroceryEnt
 function toLines(drafts: Draft[], items: GroceryItem[]): LineBody[] | string {
   const out: LineBody[] = [];
   for (const d of drafts) {
-    if (!d.name.trim() && !d.qty && !d.amount) continue;
     const qty = Number(d.qty);
     const amount = toPaise(d.amount || '0');
-    if (!d.name.trim()) return 'Each line needs an item';
     if (!(qty > 0)) return `Enter how much ${d.name.trim()} you bought`;
     if (amount === null || amount < 0) return `Enter the price paid for ${d.name.trim()}`;
     const it = itemFor(items, d.name);
@@ -78,58 +90,51 @@ function toLines(drafts: Draft[], items: GroceryItem[]): LineBody[] | string {
   return out;
 }
 
-function LinesEditor({ drafts, setDrafts, items }: { drafts: Draft[]; setDrafts: (f: (d: Draft[]) => Draft[]) => void; items: GroceryItem[] }) {
-  const listId = 'groc-items-list';
-  const update = (key: number, patch: Partial<Draft>) =>
-    setDrafts((ds) => {
-      const next = ds.map((d) => (d.key === key ? { ...d, ...patch } : d));
-      const last = next[next.length - 1];
-      return last && (last.name || last.qty || last.amount) ? [...next, blank()] : next; // always one empty row
-    });
-  const pickName = (d: Draft, name: string) => {
-    const it = itemFor(items, name);
-    update(d.key, { name, ...(it && !FITS[it.unit].includes(d.unit) ? { unit: FITS[it.unit][0] } : {}) });
-  };
+/** The list to pick from, and a row per picked item. `month` (YYYY-MM) = whose list comes first. */
+function LinesEditor({ drafts, setDrafts, items, month }: { drafts: Draft[]; setDrafts: (f: (d: Draft[]) => Draft[]) => void; items: GroceryItem[]; month: string }) {
+  const groups = useApi<GroceryGroup[]>('/groceries/groups');
+  const list = useApi<GroceryMonth>(`/groceries/month?month=${month}`);
+  const left = new Map((list.data?.rows ?? []).filter((r) => r.left > 0 && !r.done).map((r) => [r.item_id, fmtQty(r.left, r.unit)]));
+  const update = (key: number, patch: Partial<Draft>) => setDrafts((ds) => ds.map((d) => (d.key === key ? { ...d, ...patch } : d)));
   return (
-    <div className="groc-lines">
-      <datalist id={listId}>
-        {items.filter((i) => i.active).map((i) => <option key={i.id} value={i.name} />)}
-      </datalist>
-      <div className="groc-line head" aria-hidden>
-        <span>Item</span><span>Qty</span><span>Unit</span><span className="r">Paid ₹</span><span />
-      </div>
-      {drafts.map((d, idx) => {
-        const it = itemFor(items, d.name);
-        const units = it ? FITS[it.unit] : ALL_ENTRY;
-        const qty = Number(d.qty);
-        const paise = toPaise(d.amount || '');
-        const [base, per] = PER[d.unit];
-        const each = qty > 0 && paise ? Math.round(paise / (qty * per)) : null;
-        const isLast = idx === drafts.length - 1;
-        return (
-          <div key={d.key} className="groc-line">
-            <div>
-              <input className="inp" list={listId} value={d.name} onChange={(e) => pickName(d, e.target.value)} placeholder={isLast ? 'Add an item…' : ''} maxLength={80} aria-label="Item" />
-              <div className="groc-line-hint">
-                {d.name.trim() && !it && <span className="badge brand">new item</span>}
-                {each !== null && <span>{fmtUnitPrice(each, base)}</span>}
-                {it?.last_price != null && <span>last {fmtUnitPrice(it.last_price, it.unit)}</span>}
-              </div>
-            </div>
-            <input className="inp" inputMode="decimal" value={d.qty} onChange={(e) => update(d.key, { qty: e.target.value })} aria-label="Quantity" placeholder="Qty" />
-            <select className="inp" value={d.unit} onChange={(e) => update(d.key, { unit: e.target.value as GroceryEntryUnit })} aria-label="Unit">
-              {units.map((u) => <option key={u} value={u}>{ENTRY_LABEL[u]}</option>)}
-            </select>
-            <input className="inp r" inputMode="decimal" value={d.amount} onChange={(e) => update(d.key, { amount: e.target.value })} aria-label="Price paid (₹)" placeholder="₹ paid" />
-            {isLast ? <span /> : (
-              <button type="button" className="icon-btn" aria-label={`Remove ${d.name || 'line'}`} onClick={() => setDrafts((ds) => ds.filter((x) => x.key !== d.key))}>
-                <Icon name="x" size={16} />
-              </button>
-            )}
+    <>
+      <GroceryPicker items={items} groups={groups.data ?? []} left={left} added={addedNames(drafts)} onToggle={(name) => setDrafts((ds) => toggleItem(ds, items, name))} />
+      {drafts.length > 0 && (
+        <div className="groc-lines">
+          <div className="groc-line head" aria-hidden>
+            <span>Item</span><span>Qty</span><span>Unit</span><span className="r">Paid ₹</span><span />
           </div>
-        );
-      })}
-    </div>
+          {drafts.map((d) => {
+            const it = itemFor(items, d.name);
+            const units = it ? FITS[it.unit] : ALL_ENTRY;
+            const qty = Number(d.qty);
+            const paise = toPaise(d.amount || '');
+            const [base, per] = PER[d.unit];
+            const each = qty > 0 && paise ? Math.round(paise / (qty * per)) : null;
+            return (
+              <div key={d.key} className="groc-line">
+                <div>
+                  <div className="groc-line-name">{d.name}</div>
+                  <div className="groc-line-hint">
+                    {!it && <span className="badge brand">new item</span>}
+                    {each !== null && <span>{fmtUnitPrice(each, base)}</span>}
+                    {it?.last_price != null && <span>last {fmtUnitPrice(it.last_price, it.unit)}</span>}
+                  </div>
+                </div>
+                <input className="inp" inputMode="decimal" value={d.qty} onChange={(e) => update(d.key, { qty: e.target.value })} aria-label={`Quantity of ${d.name}`} placeholder="Qty" />
+                <select className="inp" value={d.unit} onChange={(e) => update(d.key, { unit: e.target.value as GroceryEntryUnit })} aria-label={`Unit of ${d.name}`}>
+                  {units.map((u) => <option key={u} value={u}>{ENTRY_LABEL[u]}</option>)}
+                </select>
+                <input className="inp r" inputMode="decimal" value={d.amount} onChange={(e) => update(d.key, { amount: e.target.value })} aria-label={`Price paid for ${d.name} (₹)`} placeholder="₹ paid" />
+                <button type="button" className="icon-btn" aria-label={`Remove ${d.name}`} onClick={() => setDrafts((ds) => ds.filter((x) => x.key !== d.key))}>
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -160,14 +165,15 @@ function PurchaseItemsBody({ txnId }: { txnId: number }) {
   const loaded = useMemo<Draft[]>(
     () =>
       p
-        ? [
-            ...p.lines.map((l) => ({ key: nextKey++, name: l.name, qty: String(l.qty), unit: l.unit as GroceryEntryUnit, amount: paiseToInput(l.amount) })),
-            blank(),
-          ]
-        : [blank()],
+        ? p.lines.map((l) => ({ key: nextKey++, name: l.name, qty: String(l.qty), unit: l.unit as GroceryEntryUnit, amount: paiseToInput(l.amount) }))
+        : [],
     [p],
   );
   const shown: Draft[] = drafts ?? loaded;
+  const change = (f: (d: Draft[]) => Draft[]) => {
+    setError(null);
+    setDrafts((cur) => f(cur ?? loaded));
+  };
   const total = linesTotal(shown);
 
   const save = async (e: FormEvent) => {
@@ -193,11 +199,16 @@ function PurchaseItemsBody({ txnId }: { txnId: number }) {
         lead={<span className="ico" style={{ background: 'var(--mint-50)', color: 'var(--mint-600)' }}><Icon name="shopping-basket" size={20} /></span>}
       />
       <div className="drawer-body">
-        {(error || purchase.error) && <div className="form-error" role="alert">{error ?? purchase.error}</div>}
+        {(error || purchase.error) && <div key={error} ref={intoView} className="form-error" role="alert">{error ?? purchase.error}</div>}
         <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-          What this payment bought, with the price you paid per line. The payment&apos;s amount doesn&apos;t change.
+          Tap what this payment bought, then enter how much and the price paid. The payment&apos;s amount doesn&apos;t change.
         </p>
-        <LinesEditor drafts={shown} setDrafts={(f) => setDrafts(f(shown))} items={items.data ?? []} />
+        {p && (
+          <>
+            <PurchaseNote p={p} items={items.data ?? []} added={addedNames(shown)} onToggle={(name) => change((ds) => toggleItem(ds, items.data ?? [], name))} />
+            <LinesEditor drafts={shown} setDrafts={change} items={items.data ?? []} month={p.date.slice(0, 7)} />
+          </>
+        )}
         {p && (
           <div className="groc-sum">
             <div className="kv"><span className="k">Items</span><span className="v figure">{inr(total / 100)}</span></div>
@@ -235,10 +246,14 @@ function NewPurchaseBody({ date }: { date?: string }) {
   const accounts = useApi<Account[]>('/accounts?type=asset&type=cash&type=credit_card&include_inactive=false');
   const items = useApi<GroceryItem[]>('/groceries/items');
   const [f, setF] = useState({ date: date ?? todayIso(), accountId: '', shop: '', amount: '', notes: '' });
-  const [drafts, setDrafts] = useState<Draft[]>(() => [blank()]);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const total = linesTotal(drafts);
+  const change = (fn: (d: Draft[]) => Draft[]) => {
+    setError(null);
+    setDrafts(fn);
+  };
   const accountId = f.accountId || (accounts.data?.find((a) => a.type === 'cash')?.id ?? accounts.data?.[0]?.id ?? '').toString();
 
   const save = async (e: FormEvent) => {
@@ -272,7 +287,7 @@ function NewPurchaseBody({ date }: { date?: string }) {
         lead={<span className="ico" style={{ background: 'var(--mint-50)', color: 'var(--mint-600)' }}><Icon name="shopping-basket" size={20} /></span>}
       />
       <div className="drawer-body">
-        {error && <div className="form-error" role="alert">{error}</div>}
+        {error && <div key={error} ref={intoView} className="form-error" role="alert">{error}</div>}
         <div className="row3">
           <div className="field">
             <label htmlFor="gp-date">Date</label>
@@ -289,7 +304,7 @@ function NewPurchaseBody({ date }: { date?: string }) {
             <input id="gp-shop" className="inp" value={f.shop} onChange={(e) => setF({ ...f, shop: e.target.value })} maxLength={120} placeholder="e.g. Local kirana" />
           </div>
         </div>
-        <LinesEditor drafts={drafts} setDrafts={(fn) => setDrafts(fn)} items={items.data ?? []} />
+        <LinesEditor drafts={drafts} setDrafts={change} items={items.data ?? []} month={(f.date || todayIso()).slice(0, 7)} />
         <div className="row2" style={{ marginTop: 14 }}>
           <div className="field">
             <label htmlFor="gp-amt">Amount paid (₹)</label>

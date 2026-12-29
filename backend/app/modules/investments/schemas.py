@@ -227,6 +227,8 @@ class InvestmentOut(BaseModel):
     paid_count: int | None
     total_count: int | None
     owed: int
+    still_out: int = 0  # money lent: not back yet (below zero = more came back, not recorded as extra)
+    extra: int = 0  # money lent: received beyond what you lent, recorded as income
     stale: bool  # a value entered by hand, over 90 days old
     no_price: bool  # no price / rate yet: value shown = invested
     next_due: DueOut | None
@@ -317,6 +319,7 @@ class MoveIn(BaseModel):
     date: Date
     bank_id: int
     description: str | None = Field(default=None, max_length=200)
+    extra_category_id: int | None = None  # money lent: the income category of what comes back beyond it
 
 
 class Linkable(BaseModel):
@@ -348,6 +351,11 @@ class CloseIn(BaseModel):
     date: Date
     amount: int | None = Field(default=None, gt=0)  # money received on closing, into bank_id
     bank_id: int | None = None
+    extra_category_id: int | None = None
+
+
+class ExtraIn(BaseModel):
+    category_id: int | None = None  # None = Gift, else Other Income
 
 
 InvestmentOut.model_rebuild()

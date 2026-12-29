@@ -8,10 +8,12 @@ type Help = { what: string; how: string[] };
 /** What each section is for and how to use it — shown from the ⓘ next to the page title. */
 const HELP: Record<string, Help> = {
   overview: {
-    what: 'Your money at a glance: net worth, this month’s income and spending, where it went, and what’s due soon.',
+    what: 'Your money at a glance: net worth, income and spending, where it went, and what’s due soon.',
     how: [
       'Use the arrows to look at another month.',
-      'Click a category to see its expenses, or a card / loan / bill to open it.',
+      'Tap a bar, a slice or a row to see the transactions behind it. Hover over (or touch) a chart for the exact amounts.',
+      'Spending pace compares this month, day by day, with last month.',
+      'Net worth is kept once a day from now on, so its change shows from the second day.',
       'Amounts are hidden until you press the eye at the top.',
     ],
   },
@@ -76,6 +78,15 @@ const HELP: Record<string, Help> = {
       '“Add money” / “Take money out” record transfers with your bank.',
       '“Update value” for kinds you value by hand; “Mark closed / sold” when it’s over.',
       'For property bought in parts: the purchase, payment plan and costs are under Purchase.',
+    ],
+  },
+  people: {
+    what: 'Money between you and people: what you lent, and what someone gave you to keep.',
+    how: [
+      '“Lend money” records what you gave. When it comes back use “Got it back” and type the whole amount: anything beyond what you lent is counted as income, the rest isn’t.',
+      '“Keep money” is for money that isn’t yours. It’s in your account, but it’s never your income and it’s taken off your net worth.',
+      '“Give back” also covers something you paid for them out of it.',
+      'If a payment is already in Transactions, open the person and use “Choose a recorded payment” (or “Move past payments here” for money you lent).',
     ],
   },
   'savings-plan': {
@@ -149,6 +160,7 @@ const HELP: Record<string, Help> = {
     what: 'The categories and tags your transactions are sorted into.',
     how: [
       'Mark Essential the costs you can’t avoid — they’re your needs.',
+      'Type a name and matching icons are suggested; you can also search all icons.',
       'Add, rename or recolour categories; tags label anything across categories (e.g. #trip).',
     ],
   },

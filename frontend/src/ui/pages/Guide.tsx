@@ -16,7 +16,7 @@ import { PageHelp } from '../shared/PageHelp';
 export function GuidePage() {
   const [tab, setTab] = useState<'start' | 'how'>('start');
   return (
-    <div className="content-wrap fade-in" style={{ maxWidth: 940 }}>
+    <div className="content-wrap fade-in">
       <div className="page-head">
         <div>
           <h1>Guide <PageHelp id="guide" /></h1>
@@ -292,6 +292,15 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
         <b>Card bill:</b> no — it&apos;s a transfer from your bank to the card; the spending was counted when you used the card. <b>Loan EMI:</b>{' '}
         yes, as a need (or only its interest, if you chose that on the loan). <b>SIP / money into an investment:</b> no — it&apos;s a transfer, and
         it counts as <b>savings</b> in the savings plan.
+      </>
+    ),
+  },
+  {
+    q: 'I lent money and got more back, or someone gave me money to keep. Where does it go?',
+    a: (
+      <>
+        Both are on the <b>People</b> page. For money you lent, type the whole amount you got back: what you lent isn&apos;t income, only the
+        extra is. Money you <b>keep</b> for someone is never your income, and it&apos;s taken off your net worth until you give it back.
       </>
     ),
   },

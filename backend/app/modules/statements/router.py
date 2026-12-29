@@ -53,8 +53,8 @@ from .schemas import (
 log = logging.getLogger("moneymap.statements")
 router = APIRouter(prefix="/statements", tags=["statement import"], dependencies=[Depends(current_user)])
 
-# bank, cash and credit cards (not investments)
-BALANCE_TYPES = tuple(str(t) for t in OWN_TYPES if t != AccountType.investment)
+# bank, cash and credit cards (not investments or money kept for someone)
+BALANCE_TYPES = tuple(str(t) for t in OWN_TYPES if t not in (AccountType.investment, AccountType.held))
 ROUNDING = 100  # paise: a statement "adds up" within ₹1
 CAS_PASSWORD_KEY = "pdf_password:cas"  # a CAS uploaded from Investments
 CAS_RE = re.compile(r"consolidated\s+account\s+(?:statement|summary)", re.I)  # detailed or summary

@@ -9,6 +9,7 @@ import { Dialog, useDialogClose } from '../primitives/Dialog';
 import { Button } from '../primitives/Button';
 import { CategoryGlyph } from '../primitives/CategoryGlyph';
 import { SegmentedControl } from '../primitives/SegmentedControl';
+import { Icon } from '../primitives/Icon';
 import { DrawerHead } from './DrawerHead';
 import { useStay } from '../contexts/StayCtx';
 
@@ -214,21 +215,23 @@ function initial(inv?: Investment): Values {
 
 export function InvestmentForm({
   investment,
+  kind,
   onClose,
   onImportCas,
 }: {
   investment?: InvestmentDetail;
+  kind?: InvestmentKind; // adding this kind: nothing to choose
   onClose: () => void;
   onImportCas?: () => void;
 }) {
   return (
-    <Dialog onClose={onClose} label={investment ? `Investment: ${investment.name}` : 'Add investment'} width={580}>
-      <Body investment={investment} onImportCas={onImportCas} />
+    <Dialog onClose={onClose} label={investment ? `Investment: ${investment.name}` : kind ? `Add ${KIND_META[kind].label.toLowerCase()}` : 'Add investment'} width={580}>
+      <Body investment={investment} fixed={kind} onImportCas={onImportCas} />
     </Dialog>
   );
 }
 
-function Body({ investment, onImportCas }: { investment?: InvestmentDetail; onImportCas?: () => void }) {
+function Body({ investment, fixed, onImportCas }: { investment?: InvestmentDetail; fixed?: InvestmentKind; onImportCas?: () => void }) {
   const close = useDialogClose();
   const router = useRouter();
   const stay = useStay();
@@ -236,12 +239,13 @@ function Body({ investment, onImportCas }: { investment?: InvestmentDetail; onIm
   const banks = useApi<Account[]>('/accounts?type=asset&type=cash&include_inactive=false');
   const cards = useApi<Account[]>('/accounts?type=credit_card&include_inactive=false'); // money lent only
   const editing = !!investment;
-  const [kind, setKind] = useState<InvestmentKind | null>(investment?.kind ?? null);
+  const [kind, setKind] = useState<InvestmentKind | null>(investment?.kind ?? fixed ?? null);
   const [sub, setSub] = useState(investment?.subtype ?? '');
   const [name, setName] = useState(investment?.name ?? '');
   const [init] = useState<Values>(() => initial(investment));
-  const [v, setV] = useState<Values>(init);
-  const [money, setMoney] = useState<'already' | 'bank'>('already');
+  const [v, setV] = useState<Values>(fixed === 'lent' ? { ...init, start: todayIso(), compounding: 'simple' } : init);
+  const [money, setMoney] = useState<'already' | 'bank'>(fixed === 'lent' ? 'bank' : 'already');
+  const [interest, setInterest] = useState(investment?.rate != null); // money lent: most people pay none
   const [payFrom, setPayFrom] = useState(investment?.pay_from_id ? String(investment.pay_from_id) : '');
   const [notes, setNotes] = useState(investment?.notes ?? '');
   // property bought in parts: the agreed price and how far the purchase is (the plan is on its page)
@@ -287,7 +291,7 @@ function Body({ investment, onImportCas }: { investment?: InvestmentDetail; onIm
   }
 
   const meta = KIND_META[kind];
-  const fields = fieldsFor(kind, sub, editing);
+  const fields = fieldsFor(kind, sub, editing).filter((k) => kind !== 'lent' || k !== 'rate' || interest);
   const schedule = isSchedule(kind, sub);
   const hasAmount = fields.includes('amount');
   const subs = SUBTYPES[kind];
@@ -475,7 +479,7 @@ function Body({ investment, onImportCas }: { investment?: InvestmentDetail; onIm
       />
       <div className="drawer-body">
         {error && <div className="form-error" role="alert">{error}</div>}
-        {!editing && (
+        {!editing && !fixed && (
           <button type="button" className="btn btn-ghost btn-sm" style={{ marginBottom: 12 }} onClick={() => setKind(null)}>
             ← Another kind
           </button>
@@ -513,7 +517,7 @@ function Body({ investment, onImportCas }: { investment?: InvestmentDetail; onIm
             <SchemePicker picked={scheme} onPick={setScheme} text={schemeText} onText={setSchemeText} />
           </>
         )}
-        <div className="field">
+        {fixed !== 'lent' && <div className="field">
           <label htmlFor="inv-name">
             Name <span className="muted" style={{ fontWeight: 400 }}>{editing ? '' : '(optional — made from the details)'}</span>
           </label>
@@ -526,8 +530,11 @@ function Body({ investment, onImportCas }: { investment?: InvestmentDetail; onIm
             required={editing}
             placeholder={kind === 'stocks' ? 'e.g. Infosys' : kind === 'crypto' ? 'e.g. Bitcoin' : kind === 'property' ? 'e.g. Plot in Nashik' : ''}
           />
-        </div>
+        </div>}
         {pairs}
+        {kind === 'lent' && !interest && (
+          <button type="button" className="prov" style={{ marginBottom: 14 }} onClick={() => setInterest(true)}><Icon name="plus" size={13} /> They pay interest</button>
+        )}
         {kind === 'post_office' && (
           <div className="hint" style={{ marginTop: -8, marginBottom: 14 }}>
             Interest: {COMPOUNDING_LABEL[PO_COMPOUNDING[sub] ?? 'quarterly'].toLowerCase()}, as the scheme adds it.
@@ -620,7 +627,7 @@ function Body({ investment, onImportCas }: { investment?: InvestmentDetail; onIm
         <span className="spacer" />
         <Button variant="secondary" onClick={close}>Cancel</Button>
         <Button variant="primary" type="submit" disabled={saving}>
-          {saving ? 'Saving…' : editing ? 'Save changes' : 'Add investment'}
+          {saving ? 'Saving…' : editing ? 'Save changes' : kind === 'lent' ? 'Save' : 'Add investment'}
         </Button>
       </div>
     </form>

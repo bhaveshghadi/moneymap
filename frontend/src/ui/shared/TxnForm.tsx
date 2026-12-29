@@ -10,7 +10,7 @@ import { SegmentedControl } from '../primitives/SegmentedControl';
 import { Icon } from '../primitives/Icon';
 import { CountsFor, isDate, shiftMonth } from './CountsFor';
 import { DrawerHead } from './DrawerHead';
-import { CategoryOptions, kindFor } from './CategoryOptions';
+import { GroupedCategoryOptions, kindFor } from './CategoryOptions';
 
 export interface TxnDefaults {
   type?: TxnType;
@@ -40,9 +40,9 @@ const TYPE_OPTIONS = [
   { value: 'transfer', label: 'Transfer' },
 ];
 
-function initial(txn?: Txn, d: TxnDefaults = {}) {
+function initial(txn?: Txn, d?: TxnDefaults) {
   if (txn) {
-    return {
+    const saved = {
       type: txn.type,
       date: txn.date,
       amount: paiseToInput(txn.amount),
@@ -65,7 +65,22 @@ function initial(txn?: Txn, d: TxnDefaults = {}) {
       autoCat: '', // the category filled in from a suggestion (not by you)
       catTouched: false,
     };
+    if (!d) return saved;
+    // "More details" while editing: what you'd already changed in the short form comes along
+    return {
+      ...saved,
+      type: d.type ?? saved.type,
+      date: d.date ?? saved.date,
+      amount: d.amount != null ? paiseToInput(d.amount) : '',
+      description: d.description ?? '',
+      sourceId: d.source_id ? String(d.source_id) : '',
+      destId: d.destination_id ? String(d.destination_id) : '',
+      categoryId: d.category_id ? String(d.category_id) : '',
+      shift: d.shift ?? 0,
+      gmailId: d.gmail_message_id ?? '',
+    };
   }
+  d ??= {};
   return {
     type: d.type ?? ('withdrawal' as TxnType),
     date: d.date ?? todayIso(),
@@ -91,7 +106,7 @@ function initial(txn?: Txn, d: TxnDefaults = {}) {
   };
 }
 
-function monthsBetween(from: string, to: string): number {
+export function monthsBetween(from: string, to: string): number {
   const [y1, m1] = from.split('-').map(Number);
   const [y2, m2] = to.split('-').map(Number);
   return (y2 - y1) * 12 + (m2 - m1);
@@ -99,7 +114,7 @@ function monthsBetween(from: string, to: string): number {
 
 export function TxnForm({ txn, defaults, onClose }: { txn?: Txn; defaults?: TxnDefaults; onClose: () => void }) {
   return (
-    <Dialog onClose={onClose} label={txn ? 'Edit transaction' : 'Add transaction'} width={520}>
+    <Dialog onClose={onClose} label={txn ? 'Edit transaction' : 'Add transaction'} width={640}>
       <TxnFormBody txn={txn} defaults={defaults} />
     </Dialog>
   );
@@ -115,7 +130,7 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
   // after a category change: the others from the same payee that have a different category
   const [similar, setSimilar] = useState<Similar | null>(null);
 
-  const accounts = useApi<Account[]>('/accounts?type=asset&type=cash&type=credit_card&type=investment&type=loan&include_inactive=false');
+  const accounts = useApi<Account[]>('/accounts?type=asset&type=cash&type=credit_card&type=investment&type=loan&type=held&include_inactive=false');
   const categories = useApi<Category[]>('/categories');
   const selectedCat = (categories.data ?? []).find((c) => String(c.id) === f.categoryId);
   const tags = useApi<Tag[]>('/tags');
@@ -167,7 +182,7 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
   })();
   // Inactive accounts are hidden, except the one this transaction already uses.
   const own = accounts.data ?? [];
-  const keepOwn = txn ? [txn.source, txn.destination].filter((a) => ['asset', 'cash', 'credit_card', 'emi_plan', 'loan', 'investment'].includes(a.type) && !own.some((o) => o.id === a.id)) : [];
+  const keepOwn = txn ? [txn.source, txn.destination].filter((a) => ['asset', 'cash', 'credit_card', 'emi_plan', 'loan', 'investment', 'held'].includes(a.type) && !own.some((o) => o.id === a.id)) : [];
   const ownOptions = [...own, ...keepOwn];
 
   const submit = async (e: FormEvent) => {
@@ -245,7 +260,7 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
       <label htmlFor={id}>{label}</label>
       <select id={id} className="inp" value={value} onChange={(e) => onChange(e.target.value)} required>
         <option value="">Choose an account…</option>
-        {ownOptions.filter((a) => a.type !== 'credit_card' && a.type !== 'investment' && a.type !== 'loan').map((a) => (
+        {ownOptions.filter((a) => a.type !== 'credit_card' && a.type !== 'investment' && a.type !== 'loan' && a.type !== 'held').map((a) => (
           <option key={a.id} value={a.id}>
             {a.name}
           </option>
@@ -275,6 +290,11 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
                 {a.name}
               </option>
             ))}
+          </optgroup>
+        )}
+        {transfer && ownOptions.some((a) => a.type === 'held') && (
+          <optgroup label="Kept for others">
+            {ownOptions.filter((a) => a.type === 'held').map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </optgroup>
         )}
       </select>
@@ -365,7 +385,7 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
             </label>
             <select id="tx-cat" className="inp" value={f.categoryId} onChange={(e) => pickCategory(e.target.value)}>
               <option value="">Uncategorised</option>
-              <CategoryOptions categories={categories.data ?? []} kind={kindFor(f.type)} keep={f.categoryId} markEssential />
+              <GroupedCategoryOptions categories={categories.data ?? []} kind={kindFor(f.type)} keep={f.categoryId} />
             </select>
             {shownSugs.length > 0 && (
               <div className="cat-sugs" aria-label="Suggested categories">
@@ -458,9 +478,9 @@ function TxnFormBody({ txn, defaults }: { txn?: Txn; defaults?: TxnDefaults }) {
 type CatSuggestion = { category_id: number; name: string; reason: string; source: 'rule' | 'history' | 'common' };
 
 /** Saved: offer the same category for the others from this payee (no rule is made). */
-type Similar = { payee: string; ids: number[]; categoryId: number; category: string };
+export type Similar = { payee: string; ids: number[]; categoryId: number; category: string };
 
-function ApplyToOthers({ similar, onDone }: { similar: Similar; onDone: () => void }) {
+export function ApplyToOthers({ similar, onDone }: { similar: Similar; onDone: () => void }) {
   const { bump } = useShell();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

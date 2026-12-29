@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { api } from '../lib/api';
 import { useApi, useShell } from '../contexts/ShellCtx';
 import { useTxn } from '../contexts/TxnCtx';
-import type { Account, BondRow, InvestmentDetail, InvestmentLinkable, InvestmentSummary, Txn } from '../lib/types';
+import type { Account, BondRow, Investment, InvestmentDetail, InvestmentLinkable, InvestmentSummary, Txn } from '../lib/types';
 import { fmtDate, paiseToInput, rs, toPaise, todayIso } from '../lib/format';
 import { Button } from '../primitives/Button';
 import { Money } from '../primitives/Money';
@@ -19,6 +19,7 @@ import { Progress } from '../shared/Progress';
 import { TxnRow } from '../shared/TxnRow';
 import { BOND_FREQUENCY_LABEL, COMPOUNDING_LABEL, FREQUENCY_LABEL, InvestmentForm, KIND_META, subtypeLabel } from '../shared/InvestmentForm';
 import { GainText, RatesDialog, dueWhen } from './Investments';
+import { ExtraMoney, extraOf } from '../shared/ExtraMoney';
 import { PropertySection } from '../shared/PropertyPurchase';
 import { PageHelp } from '../shared/PageHelp';
 
@@ -51,6 +52,16 @@ export function InvestmentDetailPage({ id }: { id: number }) {
     setMsg(null);
     try {
       await api(`/investments/${i.id}/reopen`, { method: 'POST' });
+      bump();
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+
+  const recordExtra = async () => {
+    setMsg(null);
+    try {
+      await api(`/investments/${i.id}/extra`, { method: 'POST', body: {} });
       bump();
     } catch (e) {
       setMsg((e as Error).message);
@@ -118,7 +129,7 @@ export function InvestmentDetailPage({ id }: { id: number }) {
         <div style={{ display: 'flex', gap: 14, alignItems: 'center', minWidth: 0 }}>
           <CategoryGlyph icon={meta.icon} color={meta.color} size={46} />
           <div style={{ minWidth: 0 }}>
-            <div className="muted" style={{ fontSize: 12.5 }}><Link href="/investments">Investments</Link> /</div>
+            <div className="muted" style={{ fontSize: 12.5 }}>{i.kind === 'lent' ? <Link href="/people">People</Link> : <Link href="/investments">Investments</Link>} /</div>
             <h1 style={{ margin: 0 }}>{i.name} <PageHelp id="investment" /></h1>
             <p style={{ margin: 0 }}>{[meta.label, subtypeLabel(i.kind, i.subtype), i.person, i.institution].filter(Boolean).join(' · ')}</p>
           </div>
@@ -158,6 +169,15 @@ export function InvestmentDetailPage({ id }: { id: number }) {
           </span>
         </div>
       )}
+      {i.still_out < 0 && (
+        <div className="note info" style={{ marginBottom: 16 }}>
+          <Icon name="gift" size={15} />
+          <span>
+            You got {money(-i.still_out)} more than you lent, and it isn&apos;t recorded as income yet.{' '}
+            <Button variant="secondary" size="sm" onClick={recordExtra}>Count it as income</Button>
+          </span>
+        </div>
+      )}
       {i.stale && active && (
         <div className="note warn" style={{ marginBottom: 16 }}>
           <Icon name="clock" size={15} />
@@ -180,10 +200,10 @@ export function InvestmentDetailPage({ id }: { id: number }) {
         {i.owed > 0 ? (
           <StatCard lbl="Still to pay" icon="hand-coins" val={<Money amount={rs(i.owed)} compact />} accent="var(--red-600)" sub="Instalments left after the payout — taken off your net worth" />
         ) : (
-          <StatCard lbl={active ? 'Value today' : 'Value'} icon="trending-up" val={term ? money(i.sum_assured) ?? '—' : <Money amount={rs(i.value)} compact />} sub={term ? 'Cover (sum assured) — not counted' : valueSub} />
+          <StatCard lbl={i.kind === 'lent' ? 'Still to come back' : active ? 'Value today' : 'Value'} icon="trending-up" val={term ? money(i.sum_assured) ?? '—' : <Money amount={rs(i.value)} compact />} sub={term ? 'Cover (sum assured) — not counted' : valueSub} />
         )}
         <StatCard
-          lbl="Put in"
+          lbl={i.kind === 'lent' ? 'You lent' : 'Put in'}
           icon="arrow-down-to-line"
           val={<Money amount={rs(i.money_in)} compact />}
           sub={
@@ -193,7 +213,7 @@ export function InvestmentDetailPage({ id }: { id: number }) {
                 <Progress value={i.paid_count} max={i.total_count} savings />
               </span>
             ) : i.money_out ? (
-              <>Taken out <Money amount={rs(i.money_out)} interactive={false} /></>
+              <>{i.kind === 'lent' ? 'Back so far' : 'Taken out'} <Money amount={rs(i.money_out)} interactive={false} /></>
             ) : undefined
           }
         />
@@ -206,7 +226,7 @@ export function InvestmentDetailPage({ id }: { id: number }) {
           />
         ) : (
           <StatCard
-            lbl={active ? 'Gain' : 'Gain made'}
+            lbl={i.kind === 'lent' && i.rate === null ? 'Extra' : active ? 'Gain' : 'Gain made'}
             icon="percent"
             val={term ? '—' : <GainText gain={i.gain} pct={i.gain_pct} />}
             sub={i.next_due && active ? `${dueWhen(i.next_due)} · ${fmtDate(i.next_due.date)}` : undefined}
@@ -330,7 +350,7 @@ function BankSelect({ value, onChange, label, withCards = false }: { value: stri
   );
 }
 
-function MoveDialog({ inv, direction, onClose, amount }: { inv: InvestmentDetail; direction: 'in' | 'out'; onClose: () => void; amount?: number }) {
+export function MoveDialog({ inv, direction, onClose, amount }: { inv: Investment; direction: 'in' | 'out'; onClose: () => void; amount?: number }) {
   const title = direction === 'in' ? 'Put money in' : inv.kind === 'lent' ? 'Repayment received' : 'Take money out';
   return (
     <Dialog onClose={onClose} label={title} width={460}>
@@ -339,22 +359,29 @@ function MoveDialog({ inv, direction, onClose, amount }: { inv: InvestmentDetail
   );
 }
 
-function MoveBody({ inv, direction, title, preset }: { inv: InvestmentDetail; direction: 'in' | 'out'; title: string; preset?: number }) {
+function MoveBody({ inv, direction, title, preset }: { inv: Investment; direction: 'in' | 'out'; title: string; preset?: number }) {
   const close = useDialogClose();
   const { bump } = useShell();
-  const suggested = preset ? paiseToInput(preset) : direction === 'in' && inv.instalment ? paiseToInput(inv.instalment) : '';
+  const repaid = inv.kind === 'lent' && direction === 'out';
+  // everything still to come back, with the interest so far if they pay any
+  const due = repaid ? Math.max(inv.still_out, inv.value, 0) : 0;
+  const suggested = preset ? paiseToInput(preset) : due ? paiseToInput(due) : direction === 'in' && inv.instalment ? paiseToInput(inv.instalment) : '';
   const [amount, setAmount] = useState(suggested);
   const [date, setDate] = useState(todayIso());
   const [bank, setBank] = useState(inv.pay_from_id ? String(inv.pay_from_id) : '');
+  const [extraCat, setExtraCat] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const paise = toPaise(amount);
+  const all = repaid && !!paise && paise >= due; // nothing left to come back: it's closed as well
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const p = toPaise(amount);
     if (!p || p <= 0) return setError('Enter the amount, e.g. 5000');
     setSaving(true);
     try {
-      await api(`/investments/${inv.id}/move`, { method: 'POST', body: { direction, amount: p, date, bank_id: Number(bank) } });
+      const extra = extraOf(inv, repaid ? p : null) && extraCat ? { extra_category_id: Number(extraCat) } : {};
+      await api(`/investments/${inv.id}/${all ? 'close' : 'move'}`, { method: 'POST', body: { ...(all ? {} : { direction }), amount: p, date, bank_id: Number(bank), ...extra } });
       bump();
       close();
     } catch (err) {
@@ -378,11 +405,17 @@ function MoveBody({ inv, direction, title, preset }: { inv: InvestmentDetail; di
           </div>
         </div>
         <BankSelect value={bank} onChange={setBank} label={direction === 'in' ? 'From account' : 'Into account'} withCards={direction === 'in' && inv.kind === 'lent'} />
-        <div className="hint">
+        {repaid && <ExtraMoney inv={inv} amount={paise} value={extraCat} onChange={setExtraCat} />}
+        {repaid ? (
+          <div className="hint">
+            {all ? 'Everything is back, so this is marked repaid.' : <>{money(due - (paise ?? 0))} will still be to come back.</>}
+            {extraOf(inv, paise) === 0 && ' If they gave you more than you lent, type the whole amount.'}
+          </div>
+        ) : <div className="hint">
           Recorded as a transfer {direction === 'in' ? `from your ${inv.kind === 'lent' ? 'bank or card' : 'bank'} to this investment` : 'from this investment to your bank'} — not
           {direction === 'in' ? ' spending' : ' income'}.
           {inv.kind === 'chit' && direction === 'out' && !inv.payout_on && ' This is the chit payout; the instalments left show as money you still owe.'}
-        </div>
+        </div>}
       </div>
       <div className="drawer-foot">
         <span className="spacer" />
@@ -474,6 +507,7 @@ function CloseBody({ inv }: { inv: InvestmentDetail }) {
   const [amount, setAmount] = useState(expected ? paiseToInput(expected) : '');
   const [date, setDate] = useState(inv.maturity_date && inv.maturity_date <= todayIso() ? inv.maturity_date : todayIso());
   const [bank, setBank] = useState(inv.pay_from_id ? String(inv.pay_from_id) : '');
+  const [extraCat, setExtraCat] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const submit = async (e: FormEvent) => {
@@ -486,7 +520,7 @@ function CloseBody({ inv }: { inv: InvestmentDetail }) {
     }
     setSaving(true);
     try {
-      await api(`/investments/${inv.id}/close`, { method: 'POST', body: { date, amount: p, bank_id: p ? Number(bank) : null } });
+      await api(`/investments/${inv.id}/close`, { method: 'POST', body: { date, amount: p, bank_id: p ? Number(bank) : null, ...(extraCat && extraOf(inv, p) ? { extra_category_id: Number(extraCat) } : {}) } });
       bump();
       close();
     } catch (err) {
@@ -510,6 +544,7 @@ function CloseBody({ inv }: { inv: InvestmentDetail }) {
           </div>
         </div>
         {amount.trim() && <BankSelect value={bank} onChange={setBank} label="Into account" />}
+        <ExtraMoney inv={inv} amount={toPaise(amount)} value={extraCat} onChange={setExtraCat} />
         <div className="hint">
           The money received is a transfer to your bank. Leave it empty if it&apos;s already recorded. Once closed, this
           investment no longer counts in your net worth; you can reopen it.

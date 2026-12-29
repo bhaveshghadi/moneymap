@@ -10,9 +10,8 @@ import { Money } from '../primitives/Money';
 import { Icon } from '../primitives/Icon';
 import { CategoryGlyph } from '../primitives/CategoryGlyph';
 import { TxnRow } from './TxnRow';
+import { Donut, DONUT_TOP as TOP, type DonutSlice } from './Donut';
 import { useTxn } from '../contexts/TxnCtx';
-
-const TOP = 5; // categories shown before "+N categories"; the donut keeps these and folds the rest into "Other"
 
 type FilterPatch = Partial<Record<'type' | 'category' | 'uncategorised' | 'essential' | 'invested' | 'q' | 'from' | 'to', string>>;
 
@@ -81,7 +80,7 @@ function Body({ a, onFilter }: { a: Analysis; onFilter: (patch: FilterPatch) => 
       <div className="card spend-card spend-main">
         <Categories a={a} onFilter={onFilter} />
         <div className="spend-donut-col">
-          <Donut a={a} onFilter={onFilter} />
+          <CategoryDonut a={a} onFilter={onFilter} />
           <Essential a={a} onFilter={onFilter} />
         </div>
       </div>
@@ -191,53 +190,15 @@ function Categories({ a, onFilter }: { a: Analysis; onFilter: (patch: FilterPatc
   );
 }
 
-function Donut({ a, onFilter }: { a: Analysis; onFilter: (patch: FilterPatch) => void }) {
-  const total = a.totals.outflow;
+function CategoryDonut({ a, onFilter }: { a: Analysis; onFilter: (patch: FilterPatch) => void }) {
   const slices = useMemo(() => {
-    const top = a.categories.slice(0, TOP).map((c, i) => ({ c, amount: c.amount, color: `var(--viz-${i + 1})` }));
+    const top: DonutSlice[] = a.categories
+      .slice(0, TOP)
+      .map((c, i) => ({ label: c.name, amount: c.amount, color: `var(--viz-${i + 1})`, onClick: () => onFilter(pick(c)) }));
     const other = a.categories.slice(TOP).reduce((s, c) => s + c.amount, 0);
-    return other > 0 ? [...top, { c: null, amount: other, color: 'var(--viz-other)' }] : top;
-  }, [a.categories]);
-  const r = 70;
-  const sw = 22;
-  const circ = 2 * Math.PI * r;
-  let offset = 0;
-  return (
-    <div className="spend-donut">
-      <svg viewBox="0 0 180 180" width="180" height="180" role="img" aria-label={`Spending by category, total ${Math.round(rs(total))} rupees`}>
-        <circle cx="90" cy="90" r={r} fill="none" stroke="var(--bg-subtle)" strokeWidth={sw} />
-        {total > 0 &&
-          slices.map((s, i) => {
-            const len = (s.amount / total) * circ;
-            const gap = slices.length > 1 ? Math.min(2, len / 2) : 0; // a 2px surface gap between slices
-            const el = (
-              <circle
-                key={i}
-                cx="90"
-                cy="90"
-                r={r}
-                fill="none"
-                stroke={s.color}
-                strokeWidth={sw}
-                strokeDasharray={`${Math.max(0, len - gap)} ${circ}`}
-                strokeDashoffset={-offset}
-                transform="rotate(-90 90 90)"
-                className={s.c ? 'spend-slice' : undefined}
-                onClick={s.c ? () => onFilter(pick(s.c as AnalysisCategory)) : undefined}
-              >
-                <title>{`${s.c ? s.c.name : 'Other categories'}: ₹${Math.round(rs(s.amount)).toLocaleString('en-IN')} (${((s.amount * 100) / total).toFixed(1)}%)`}</title>
-              </circle>
-            );
-            offset += len;
-            return el;
-          })}
-      </svg>
-      <div className="spend-donut-mid">
-        <Money amount={rs(total)} compact interactive={false} />
-        <span className="muted">spent</span>
-      </div>
-    </div>
-  );
+    return other > 0 ? [...top, { label: 'Other categories', amount: other, color: 'var(--viz-other)' }] : top;
+  }, [a.categories, onFilter]);
+  return <Donut slices={slices} total={a.totals.outflow} label="Spending by category" />;
 }
 
 function Essential({ a, onFilter }: { a: Analysis; onFilter: (patch: FilterPatch) => void }) {

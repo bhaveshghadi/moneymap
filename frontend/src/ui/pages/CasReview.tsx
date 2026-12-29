@@ -129,7 +129,7 @@ export function CasReviewPage({ id }: { id: number }) {
   };
 
   return (
-    <div className="content-wrap fade-in" style={{ maxWidth: 1180 }}>
+    <div className="content-wrap fade-in">
       <BackToSetup step="funds" />
       <div className="page-head">
         <div style={{ minWidth: 0 }}>

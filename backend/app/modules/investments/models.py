@@ -316,3 +316,16 @@ class CasRow(Base):
 
     cas: Mapped[CasImport] = relationship(back_populates="rows")
     fund: Mapped[CasFund] = relationship(lazy="joined")
+
+
+class LentExtra(Base):
+    """Money lent: an income entry that is what someone gave back beyond what you lent them."""
+
+    __tablename__ = "lent_extra"
+    transaction_id: Mapped[int] = mapped_column(
+        ForeignKey("transaction.id", ondelete="CASCADE", name="fk_lent_extra_transaction_id_transaction"),
+        primary_key=True,
+    )
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("account.id", ondelete="CASCADE", name="fk_lent_extra_account_id_account"), index=True
+    )

@@ -28,7 +28,7 @@ export function useDialogClose(): () => void {
 }
 
 /**
- * Accessible right-drawer/modal. Reuses the existing `.scrim`/`.drawer`
+ * Accessible pop-up in the middle of the screen (phones: full screen). Reuses the existing `.scrim`/`.drawer`
  * slide-in CSS (workbench.css) — this component owns the enter/exit timing
  * and a11y wiring that ProvenanceDrawer/ProfileEditDrawer used to each
  * hand-roll (Escape, focus trap, focus restore, scroll lock).

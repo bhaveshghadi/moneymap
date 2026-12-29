@@ -10,7 +10,7 @@ interface TxnCtxValue {
   openTxn: (t: Txn) => void;
   /** Add a transaction with the short form (optionally prefilled); "More details" opens the full one. */
   quickAdd: (defaults?: TxnDefaults) => void;
-  /** Open the editor for an existing transaction. */
+  /** Edit a transaction, in the same short form. */
   editTxn: (t: Txn) => void;
 }
 
@@ -22,14 +22,14 @@ export function TxnProvider({ children }: { children: ReactNode }) {
   const [viewing, setViewing] = useState<Txn | null>(null);
   const [editing, setEditing] = useState<{ txn?: Txn; defaults?: TxnDefaults; key: number } | null>(null);
 
-  const [quick, setQuick] = useState<{ defaults?: TxnDefaults } | null>(null);
+  const [quick, setQuick] = useState<{ txn?: Txn; defaults?: TxnDefaults } | null>(null);
 
   const value: TxnCtxValue = {
     openTxn: (t) => setViewing(t),
     quickAdd: (defaults) => setQuick({ defaults }),
     editTxn: (t) => {
       setViewing(null);
-      setEditing({ txn: t, key: Date.now() });
+      setQuick({ txn: t });
     },
   };
 
@@ -39,11 +39,12 @@ export function TxnProvider({ children }: { children: ReactNode }) {
       {viewing && <TxnDrawer txn={viewing} onClose={() => setViewing(null)} onEdit={() => value.editTxn(viewing)} />}
       {quick && (
         <QuickAdd
+          txn={quick.txn}
           defaults={quick.defaults}
           onClose={() => setQuick(null)}
           onMore={(d) => {
             setQuick(null);
-            setEditing({ defaults: d, key: Date.now() });
+            setEditing({ txn: quick.txn, defaults: d, key: Date.now() });
           }}
         />
       )}
